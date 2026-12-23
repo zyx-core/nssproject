@@ -4,13 +4,13 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
-  HeadingLevel,
   Packer,
   Paragraph,
   Table,
   TableCell,
   TableRow,
   TextRun,
+  VerticalAlign,
   WidthType,
 } from 'docx';
 
@@ -18,92 +18,147 @@ const outDir = path.resolve('public', 'templates');
 fs.mkdirSync(outDir, { recursive: true });
 
 const cellBorders = {
-  top: { style: BorderStyle.SINGLE, size: 6, color: '334155' },
-  bottom: { style: BorderStyle.SINGLE, size: 6, color: '334155' },
-  left: { style: BorderStyle.SINGLE, size: 6, color: '334155' },
-  right: { style: BorderStyle.SINGLE, size: 6, color: '334155' },
+  top: { style: BorderStyle.SINGLE, size: 6, color: '000000' },
+  bottom: { style: BorderStyle.SINGLE, size: 6, color: '000000' },
+  left: { style: BorderStyle.SINGLE, size: 6, color: '000000' },
+  right: { style: BorderStyle.SINGLE, size: 6, color: '000000' },
 };
 
-function metaRow(label, placeholder) {
-  return new TableRow({
-    children: [
-      new TableCell({
-        width: { size: 35, type: WidthType.PERCENTAGE },
-        borders: cellBorders,
-        children: [
-          new Paragraph({
-            children: [new TextRun({ text: label, bold: true, size: 22 })],
-          }),
-        ],
-      }),
-      new TableCell({
-        width: { size: 65, type: WidthType.PERCENTAGE },
-        borders: cellBorders,
-        children: [
-          new Paragraph({
-            children: [new TextRun({ text: placeholder, size: 22 })],
-          }),
-        ],
-      }),
-    ],
+const cellMargins = { top: 100, bottom: 100, left: 140, right: 140 };
+const FONT = 'Times New Roman';
+
+function textPara(text, { bold = false, align = AlignmentType.LEFT, size = 22 } = {}) {
+  return new Paragraph({
+    alignment: align,
+    children: [new TextRun({ text, bold, font: FONT, size })],
   });
 }
 
 const doc = new Document({
   sections: [
     {
+      properties: {
+        page: {
+          margin: { top: 720, bottom: 720, left: 860, right: 860 },
+        },
+      },
       children: [
         new Paragraph({
           alignment: AlignmentType.CENTER,
-          heading: HeadingLevel.HEADING_1,
-          spacing: { after: 240 },
+          spacing: { after: 200 },
           children: [
             new TextRun({
               text: 'REPORTS OF CAMPUS ACTIVITIES',
               bold: true,
-              size: 28,
-              color: '1E3A8A',
+              font: FONT,
+              size: 30,
+              color: '000000',
             }),
           ],
         }),
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
-            metaRow('Date', '{{activityDate}}'),
-            metaRow('Duration', '{{hours}}'),
-            metaRow('No. of Volunteers Participated', '{{participants}}'),
-            metaRow('Program', '{{title}}'),
-            metaRow('Place', '{{place}}'),
+            // Row 1: Date | {{activityDate}} | Duration | {{hours}} | No of volunteers Participated: {{participants}}
+            new TableRow({
+              children: [
+                new TableCell({
+                  width: { size: 22, type: WidthType.PERCENTAGE },
+                  borders: cellBorders,
+                  margins: cellMargins,
+                  verticalAlign: VerticalAlign.CENTER,
+                  children: [textPara('Date', { align: AlignmentType.CENTER })],
+                }),
+                new TableCell({
+                  width: { size: 21, type: WidthType.PERCENTAGE },
+                  borders: cellBorders,
+                  margins: cellMargins,
+                  verticalAlign: VerticalAlign.CENTER,
+                  children: [textPara('{{activityDate}}', { align: AlignmentType.CENTER })],
+                }),
+                new TableCell({
+                  width: { size: 17, type: WidthType.PERCENTAGE },
+                  borders: cellBorders,
+                  margins: cellMargins,
+                  verticalAlign: VerticalAlign.CENTER,
+                  children: [textPara('Duration', { align: AlignmentType.CENTER })],
+                }),
+                new TableCell({
+                  width: { size: 12, type: WidthType.PERCENTAGE },
+                  borders: cellBorders,
+                  margins: cellMargins,
+                  verticalAlign: VerticalAlign.CENTER,
+                  children: [textPara('{{hours}}', { align: AlignmentType.CENTER })],
+                }),
+                new TableCell({
+                  width: { size: 28, type: WidthType.PERCENTAGE },
+                  borders: cellBorders,
+                  margins: cellMargins,
+                  verticalAlign: VerticalAlign.CENTER,
+                  children: [
+                    textPara('No of volunteers Participated: {{participants}}', {
+                      align: AlignmentType.CENTER,
+                    }),
+                  ],
+                }),
+              ],
+            }),
+            // Row 2: Program | {{title}}
+            new TableRow({
+              children: [
+                new TableCell({
+                  width: { size: 22, type: WidthType.PERCENTAGE },
+                  borders: cellBorders,
+                  margins: cellMargins,
+                  verticalAlign: VerticalAlign.CENTER,
+                  children: [textPara('Program', { align: AlignmentType.CENTER })],
+                }),
+                new TableCell({
+                  columnSpan: 4,
+                  width: { size: 78, type: WidthType.PERCENTAGE },
+                  borders: cellBorders,
+                  margins: cellMargins,
+                  verticalAlign: VerticalAlign.CENTER,
+                  children: [textPara('{{title}}')],
+                }),
+              ],
+            }),
+            // Row 3: Highlights of program | {{summary}}
+            new TableRow({
+              children: [
+                new TableCell({
+                  width: { size: 22, type: WidthType.PERCENTAGE },
+                  borders: cellBorders,
+                  margins: { top: 240, bottom: 240, left: 140, right: 140 },
+                  verticalAlign: VerticalAlign.CENTER,
+                  children: [textPara('Highlights of program', { align: AlignmentType.CENTER })],
+                }),
+                new TableCell({
+                  columnSpan: 4,
+                  width: { size: 78, type: WidthType.PERCENTAGE },
+                  borders: cellBorders,
+                  margins: { top: 180, bottom: 180, left: 180, right: 180 },
+                  children: [textPara('{{summary}}')],
+                }),
+              ],
+            }),
           ],
         }),
-        new Paragraph({
-          spacing: { before: 280, after: 120 },
-          children: [new TextRun({ text: 'Highlights of Program', bold: true, size: 24 })],
-        }),
-        new Paragraph({
-          spacing: { after: 180 },
-          children: [new TextRun({ text: '{{summary}}', size: 22 })],
-        }),
-        new Paragraph({
-          spacing: { before: 120, after: 120 },
-          children: [new TextRun({ text: 'Outcomes', bold: true, size: 24 })],
-        }),
-        new Paragraph({
-          spacing: { after: 240 },
-          children: [new TextRun({ text: '{{outcomes}}', size: 22 })],
-        }),
-        new Paragraph({
-          spacing: { before: 160, after: 120 },
-          children: [new TextRun({ text: 'Photographs', bold: true, size: 24 })],
-        }),
+        new Paragraph({ spacing: { before: 160, after: 80 } }),
+        // 2x2 Photo Grid Table
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
             new TableRow({
               children: [
                 new TableCell({
-                  width: { size: 100, type: WidthType.PERCENTAGE },
-                  borders: cellBorders,
+                  columnSpan: 2,
+                  borders: {
+                    top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                    bottom: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                    left: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                    right: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                  },
                   children: [new Paragraph('{{#photoRows}}')],
                 }),
               ],
@@ -113,11 +168,15 @@ const doc = new Document({
                 new TableCell({
                   width: { size: 50, type: WidthType.PERCENTAGE },
                   borders: cellBorders,
+                  margins: cellMargins,
+                  verticalAlign: VerticalAlign.CENTER,
                   children: [new Paragraph({ alignment: AlignmentType.CENTER, text: '{{left}}' })],
                 }),
                 new TableCell({
                   width: { size: 50, type: WidthType.PERCENTAGE },
                   borders: cellBorders,
+                  margins: cellMargins,
+                  verticalAlign: VerticalAlign.CENTER,
                   children: [new Paragraph({ alignment: AlignmentType.CENTER, text: '{{right}}' })],
                 }),
               ],
@@ -125,8 +184,13 @@ const doc = new Document({
             new TableRow({
               children: [
                 new TableCell({
-                  width: { size: 100, type: WidthType.PERCENTAGE },
-                  borders: cellBorders,
+                  columnSpan: 2,
+                  borders: {
+                    top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                    bottom: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                    left: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                    right: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                  },
                   children: [new Paragraph('{{/photoRows}}')],
                 }),
               ],
@@ -134,17 +198,18 @@ const doc = new Document({
           ],
         }),
         new Paragraph({
-          spacing: { before: 280, after: 120 },
+          spacing: { before: 240, after: 100 },
           children: [
             new TextRun({
-              text: 'Attendance (Present: {{presentCount}} | Absent: {{absentCount}})',
+              text: 'Attendance Details (Present: {{presentCount}} | Absent: {{absentCount}})',
               bold: true,
-              size: 24,
+              font: FONT,
+              size: 22,
             }),
           ],
         }),
         new Paragraph({
-          children: [new TextRun({ text: '{{attendance}}', size: 20 })],
+          children: [new TextRun({ text: '{{attendance}}', font: FONT, size: 20 })],
         }),
       ],
     },
