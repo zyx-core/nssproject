@@ -1,0 +1,16 @@
+{
+  "name": "NSS Report App",
+  "short_name": "NSS Reports",
+  "theme_color": "#1e3a8a",
+  "background_color": "#f8fafc",
+  "display": "standalone",
+  "scope": "./",
+  "start_url": "./",
+  "icons": [
+    {
+      "src": "favicon.ico",
+      "sizes": "48x48",
+      "type": "image/x-icon"
+    }
+  ]
+}

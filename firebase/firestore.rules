@@ -1,0 +1,124 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userRole() {
+      return request.auth.token.role;
+    }
+
+    function userUnitId() {
+      return request.auth.token.unitId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && userRole() == 'admin';
+    }
+
+    function isPO() {
+      return isSignedIn() && userRole() == 'po';
+    }
+
+    function isUnitMember(unitId) {
+      return isSignedIn() && userUnitId() == unitId;
+    }
+
+    // Units collection & unit-scoped students
+    match /units/{unitId} {
+      allow read: if isAdmin() || isUnitMember(unitId);
+      allow create, update, delete: if isAdmin();
+
+      match /students/{studentId} {
+        allow read: if isAdmin() || isUnitMember(unitId);
+        allow create, update, delete: if isAdmin() || (isPO() && isUnitMember(unitId));
+      }
+    }
+
+    // Users collection (roles & unitId are managed via server-side custom claims)
+    match /users/{userId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == userId ||
+        isAdmin() ||
+        (isPO() && resource.data.unitId == userUnitId())
+      );
+      allow create: if isSignedIn() && request.auth.uid == userId
+        && request.resource.data.role == 'pending'
+        && !('unitId' in request.resource.data && request.resource.data.unitId != null);
+      allow update: if isAdmin() || (
+        isSignedIn() && request.auth.uid == userId
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.unitId == resource.data.unitId
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Reports & subcollections (photos, attendance)
+    match /reports/{reportId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.unitId == userUnitId());
+
+      allow create: if isSignedIn()
+        && request.resource.data.unitId == userUnitId()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'Draft';
+
+      allow update: if (
+        isPO() && resource.data.unitId == userUnitId()
+        && request.resource.data.unitId == resource.data.unitId
+      ) || (
+        isSignedIn()
+        && resource.data.unitId == userUnitId()
+        && resource.data.createdBy == request.auth.uid
+        && resource.data.status in ['Draft', 'Returned']
+        && request.resource.data.status in ['Draft', 'Submitted']
+        && request.resource.data.unitId == resource.data.unitId
+        && request.resource.data.createdBy == resource.data.createdBy
+      );
+
+      allow delete: if (isPO() && resource.data.unitId == userUnitId()) || (
+        isSignedIn()
+        && resource.data.unitId == userUnitId()
+        && resource.data.createdBy == request.auth.uid
+        && resource.data.status == 'Draft'
+      );
+
+      function parentReport() {
+        return get(/databases/$(database)/documents/reports/$(reportId)).data;
+      }
+
+      function canEditParentReport() {
+        let report = parentReport();
+        return isSignedIn() && report.unitId == userUnitId() && (
+          isPO() || (report.createdBy == request.auth.uid && report.status in ['Draft', 'Returned'])
+        );
+      }
+
+      match /photos/{photoId} {
+        allow read: if isAdmin() || (isSignedIn() && parentReport().unitId == userUnitId());
+        allow create, update, delete: if canEditParentReport();
+      }
+
+      match /attendance/{studentId} {
+        allow read: if isAdmin() || (isSignedIn() && parentReport().unitId == userUnitId());
+        allow create, update, delete: if canEditParentReport();
+      }
+    }
+
+    // Templates collection
+    match /templates/{templateId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.unitId == userUnitId());
+      allow create: if isAdmin() || (isPO() && request.resource.data.unitId == userUnitId());
+      allow update: if isAdmin() || (
+        isPO() && resource.data.unitId == userUnitId() && request.resource.data.unitId == resource.data.unitId
+      );
+      allow delete: if isAdmin() || (isPO() && resource.data.unitId == userUnitId());
+    }
+
+    // Server-managed AI usage tracking
+    match /aiUsage/{usageId} {
+      allow read, write: if false;
+    }
+  }
+}
