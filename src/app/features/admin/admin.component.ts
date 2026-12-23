@@ -141,7 +141,8 @@ export class AdminComponent implements OnInit {
       await this.adminService.assignRole(u.userId, u.role as UserRole, targetUnit, u.active);
       this.message.set(`Updated role for ${u.email}. User should refresh access or sign in again.`);
     } catch (e: unknown) {
-      this.error.set(e instanceof Error ? e.message : 'Failed to update role.');
+      const httpErr = e as { error?: { error?: string }; message?: string };
+      this.error.set(httpErr?.error?.error || httpErr?.message || 'Failed to update role.');
     }
   }
 }
