@@ -14,9 +14,11 @@ import { ErrorBannerComponent } from '../../shared/components/state-feedback.com
       <div class="w-full max-w-md flex flex-col gap-gutter-lg">
         <!-- Brand Header -->
         <header class="flex flex-col items-center text-center gap-gutter-sm">
-          <div class="w-12 h-12 rounded-md bg-primary text-on-primary flex items-center justify-center">
-            <span class="material-symbols-outlined text-[26px]" aria-hidden="true">volunteer_activism</span>
-          </div>
+          <img
+            src="/icons/nss-logo.png"
+            alt="National Service Scheme Logo"
+            class="w-16 h-16 rounded-full object-cover bg-surface border border-outline-variant"
+          />
           <div class="flex flex-col gap-gutter-xs">
             <h1 class="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
               NSS Report App

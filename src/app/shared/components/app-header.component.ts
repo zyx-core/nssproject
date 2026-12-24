@@ -11,9 +11,11 @@ import { AuthService } from '../../core/auth.service';
       <div class="max-w-7xl mx-auto px-page-margin lg:px-gutter-xl h-16 flex items-center justify-between gap-gutter-md">
         <div class="flex items-center gap-gutter-lg min-w-0">
           <a routerLink="/reports" class="flex items-center gap-gutter-sm min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded">
-            <div class="w-9 h-9 rounded bg-primary text-on-primary flex items-center justify-center shrink-0">
-              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">volunteer_activism</span>
-            </div>
+            <img
+              src="/icons/nss-logo.png"
+              alt="NSS Logo"
+              class="w-9 h-9 rounded-full object-cover bg-surface shrink-0 border border-outline-variant"
+            />
             <span class="font-title text-title-md text-on-surface whitespace-nowrap truncate">NSS Report App</span>
           </a>
 

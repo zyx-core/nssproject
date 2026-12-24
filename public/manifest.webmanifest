@@ -1,16 +1,25 @@
 {
   "name": "NSS Report App",
   "short_name": "NSS Reports",
-  "theme_color": "#1e3a8a",
-  "background_color": "#f8fafc",
+  "description": "National Service Scheme activity reporting, photo archive, and attendance management.",
+  "theme_color": "#2B4C7E",
+  "background_color": "#F7F6F2",
   "display": "standalone",
-  "scope": "./",
-  "start_url": "./",
+  "orientation": "portrait-primary",
+  "scope": "/",
+  "start_url": "/",
   "icons": [
     {
-      "src": "favicon.ico",
-      "sizes": "48x48",
-      "type": "image/x-icon"
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }
