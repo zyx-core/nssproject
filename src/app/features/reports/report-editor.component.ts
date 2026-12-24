@@ -819,7 +819,7 @@ export class ReportEditorComponent implements OnInit {
     return null;
   }
 
-  async saveDetails(): Promise<boolean> {
+  async saveDetails(redirectToList = true): Promise<boolean> {
     const r = this.report();
     if (!r) return false;
 
@@ -850,7 +850,11 @@ export class ReportEditorComponent implements OnInit {
       };
       await this.reportService.updateReport(r.reportId, patch);
       this.report.set({ ...r, ...patch });
-      this.message.set('Draft saved.');
+      if (redirectToList) {
+        await this.router.navigate(['/reports'], { queryParams: { saved: 'draft' } });
+      } else {
+        this.message.set('Draft saved.');
+      }
       return true;
     } catch (e: unknown) {
       this.error.set(e instanceof Error ? e.message : 'Failed to save draft.');
@@ -867,14 +871,13 @@ export class ReportEditorComponent implements OnInit {
       this.error.set('Please attach the signed attendance sheet photo (Page 2) before submitting.');
       return;
     }
-    const saved = await this.saveDetails();
+    const saved = await this.saveDetails(false);
     if (!saved) return;
 
     this.saving.set(true);
     try {
       await this.reportService.submitReport(r.reportId);
-      this.report.set({ ...this.report()!, status: 'Submitted' });
-      this.message.set('Report submitted for Admin approval.');
+      await this.router.navigate(['/reports'], { queryParams: { saved: 'submitted' } });
     } catch (e: unknown) {
       this.error.set(e instanceof Error ? e.message : 'Submission failed.');
     } finally {

@@ -565,8 +565,16 @@ export class DateReportsComponent implements OnInit {
   );
 
   async ngOnInit(): Promise<void> {
-    if (this.route.snapshot.queryParamMap.get('deleted') === '1') {
+    const params = this.route.snapshot.queryParamMap;
+    const saved = params.get('saved');
+    if (params.get('deleted') === '1') {
       this.successBanner.set('Draft report permanently deleted.');
+    } else if (saved === 'draft') {
+      this.successBanner.set('Draft saved to Reports!');
+    } else if (saved === 'submitted') {
+      this.successBanner.set('Report submitted for Admin approval and saved to Reports!');
+    }
+    if (params.get('deleted') || saved) {
       this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
     }
     this.applyPreset('month');

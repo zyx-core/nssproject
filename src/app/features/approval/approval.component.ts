@@ -1,6 +1,6 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { ActivityReport, ReportPhoto } from '../../core/models/nss.models';
 import { DocxGeneratorService } from '../../core/services/docx-generator.service';
@@ -57,6 +57,18 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
       </div>
 
       <app-error-banner [message]="error()" [showRetry]="true" (retry)="loadQueue()" />
+
+      @if (decisionMessage()) {
+        <div role="status" class="rounded-md bg-emerald-container border border-emerald/40 px-gutter-md py-3 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-emerald text-[20px] shrink-0" aria-hidden="true">check_circle</span>
+            <span class="font-label text-label-md text-on-emerald-container">{{ decisionMessage() }}</span>
+          </div>
+          <button type="button" (click)="decisionMessage.set('')" aria-label="Dismiss" class="text-on-emerald-container hover:opacity-75 cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+      }
 
       @if (loading()) {
         <app-loading-state message="Loading submission queue..." />
@@ -314,6 +326,7 @@ export class ApprovalComponent implements OnInit {
   readonly docx = inject(DocxGeneratorService);
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly reportService = inject(ReportService);
 
   readonly allReports = signal<ActivityReport[]>([]);
@@ -426,15 +439,29 @@ export class ApprovalComponent implements OnInit {
         status: decision,
         reviewComment: this.reviewNote.trim(),
       };
-      this.selected.set(updated);
       this.allReports.update((list) =>
         list.map((item) => (item.reportId === r.reportId ? updated : item)),
       );
-      this.decisionMessage.set(
-        decision === 'Approved'
-          ? 'Report approved and locked for export.'
-          : 'Report returned to volunteer for revision.',
-      );
+
+      if (decision === 'Approved') {
+        await this.router.navigate(['/approval'], { replaceUrl: true });
+        const nextPending =
+          this.allReports().find((item) => item.status === 'Submitted') ||
+          this.allReports().find((item) => item.status === 'Returned') ||
+          null;
+        if (nextPending) {
+          await this.selectReport(nextPending);
+        } else {
+          this.selected.set(null);
+          this.selectedPhotos.set([]);
+          this.photoUrls.set({});
+          this.attendanceSheetUrl.set('');
+        }
+        this.decisionMessage.set('Report approved and locked for export.');
+      } else {
+        this.selected.set(updated);
+        this.decisionMessage.set('Report returned to volunteer for revision.');
+      }
     } catch (e: unknown) {
       this.error.set(e instanceof Error ? e.message : 'Failed to save review decision.');
     } finally {
