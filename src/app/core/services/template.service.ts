@@ -10,16 +10,10 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import {
-  deleteObject,
-  getBytes,
-  getDownloadURL,
-  ref as storageRef,
-  uploadBytes,
-} from 'firebase/storage';
 import JSZip from 'jszip';
 import { FirebaseService } from '../firebase.service';
 import { ReportTemplate, TemplateType } from '../models/nss.models';
+import { StorageService } from './storage.service';
 
 export const SUPPORTED_PLACEHOLDERS = [
   'date',
@@ -54,6 +48,7 @@ export interface TemplateValidationResult {
 @Injectable({ providedIn: 'root' })
 export class TemplateService {
   private readonly fb = inject(FirebaseService);
+  private readonly storage = inject(StorageService);
 
   async listTemplates(unitId: string): Promise<ReportTemplate[]> {
     const snap = await getDocs(
@@ -173,9 +168,12 @@ export class TemplateService {
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
     const storagePath = `units/${unitId}/templates/${templateRef.id}/${safeName}`;
 
-    await uploadBytes(storageRef(this.fb.storage, storagePath), file, {
-      contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    });
+    await this.storage.uploadFile(
+      storagePath,
+      file,
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'template',
+    );
 
     const record: ReportTemplate = {
       templateId: templateRef.id,
@@ -215,7 +213,7 @@ export class TemplateService {
 
   async deleteTemplate(template: ReportTemplate): Promise<void> {
     try {
-      await deleteObject(storageRef(this.fb.storage, template.storagePath));
+      await this.storage.deleteFile(template.storagePath);
     } catch {
       // Ignore missing object
     }
@@ -224,7 +222,7 @@ export class TemplateService {
 
   async fetchTemplateBytes(storagePath?: string): Promise<ArrayBuffer> {
     if (storagePath) {
-      return getBytes(storageRef(this.fb.storage, storagePath));
+      return this.storage.getBytes(storagePath);
     }
     const res = await fetch('/templates/nss-day-report-sample.docx');
     if (!res.ok) {
@@ -234,6 +232,6 @@ export class TemplateService {
   }
 
   async getTemplateDownloadUrl(storagePath: string): Promise<string> {
-    return getDownloadURL(storageRef(this.fb.storage, storagePath));
+    return this.storage.getDownloadUrl(storagePath);
   }
 }

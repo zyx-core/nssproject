@@ -12,13 +12,6 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import {
-  deleteObject,
-  getBytes,
-  getDownloadURL,
-  ref as storageRef,
-  uploadBytesResumable,
-} from 'firebase/storage';
 import { FirebaseService } from '../firebase.service';
 import {
   ActivityReport,
@@ -26,6 +19,7 @@ import {
   ReportPhoto,
   ReportStatus,
 } from '../models/nss.models';
+import { StorageService } from './storage.service';
 
 export const MAX_PHOTOS_PER_REPORT = 10;
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -33,6 +27,7 @@ export const MAX_PHOTO_BYTES = 10 * 1024 * 1024; // 10 MB
 @Injectable({ providedIn: 'root' })
 export class ReportService {
   private readonly fb = inject(FirebaseService);
+  private readonly storage = inject(StorageService);
 
   async listReportsByDateRange(
     unitId: string,
@@ -170,7 +165,7 @@ export class ReportService {
     await deleteDoc(doc(this.fb.db, 'reports', reportId));
   }
 
-  // --- Photos (Firebase Cloud Storage, original bytes preserved) ---
+  // --- Photos (Supabase Storage, original bytes preserved) ---
 
   async listPhotos(reportId: string): Promise<ReportPhoto[]> {
     const snap = await getDocs(
@@ -179,7 +174,7 @@ export class ReportService {
     return snap.docs.map((d) => ({ ...(d.data() as ReportPhoto), photoId: d.id }));
   }
 
-  uploadOriginalPhoto(
+  async uploadOriginalPhoto(
     unitId: string,
     reportId: string,
     userId: string,
@@ -188,55 +183,34 @@ export class ReportService {
   ): Promise<ReportPhoto> {
     const validMime = ['image/jpeg', 'image/jpg', 'image/png'].includes(file.type.toLowerCase());
     if (!validMime) {
-      return Promise.reject(
-        new Error(`Unsupported file type "${file.type}". Only JPG, JPEG, and PNG are allowed.`),
-      );
+      throw new Error(`Unsupported file type "${file.type}". Only JPG, JPEG, and PNG are allowed.`);
     }
     if (file.size > MAX_PHOTO_BYTES) {
-      return Promise.reject(new Error(`"${file.name}" exceeds the 10 MB photo limit.`));
+      throw new Error(`"${file.name}" exceeds the 10 MB photo limit.`);
     }
 
     const photoRef = doc(collection(this.fb.db, 'reports', reportId, 'photos'));
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
     const storagePath = `units/${unitId}/reports/${reportId}/photos/${photoRef.id}_${safeName}`;
-    const sRef = storageRef(this.fb.storage, storagePath);
 
-    return new Promise<ReportPhoto>((resolve, reject) => {
-      // Pass raw File directly so original bytes and metadata remain untouched
-      const task = uploadBytesResumable(sRef, file, { contentType: file.type });
+    await this.storage.uploadFile(storagePath, file, file.type, 'photo', onProgress);
 
-      task.on(
-        'state_changed',
-        (snapshot) => {
-          if (onProgress && snapshot.totalBytes > 0) {
-            onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100));
-          }
-        },
-        (err) => reject(err),
-        async () => {
-          try {
-            const photoDoc: ReportPhoto = {
-              photoId: photoRef.id,
-              storagePath,
-              fileName: file.name,
-              contentType: file.type,
-              sizeBytes: file.size,
-              uploadedBy: userId,
-              uploadedAt: new Date().toISOString(),
-            };
-            await setDoc(photoRef, photoDoc);
-            resolve(photoDoc);
-          } catch (e) {
-            reject(e);
-          }
-        },
-      );
-    });
+    const photoDoc: ReportPhoto = {
+      photoId: photoRef.id,
+      storagePath,
+      fileName: file.name,
+      contentType: file.type,
+      sizeBytes: file.size,
+      uploadedBy: userId,
+      uploadedAt: new Date().toISOString(),
+    };
+    await setDoc(photoRef, photoDoc);
+    return photoDoc;
   }
 
   async deletePhoto(reportId: string, photo: ReportPhoto, nextCount?: number): Promise<void> {
     try {
-      await deleteObject(storageRef(this.fb.storage, photo.storagePath));
+      await this.storage.deleteFile(photo.storagePath);
     } catch {
       // Ignore if already removed
     }
@@ -248,7 +222,7 @@ export class ReportService {
 
   // --- Attendance Sheet Photo (Required, always Page 2) ---
 
-  uploadAttendanceSheet(
+  async uploadAttendanceSheet(
     unitId: string,
     reportId: string,
     userId: string,
@@ -258,54 +232,37 @@ export class ReportService {
   ): Promise<AttendanceSheetPhoto> {
     const validMime = ['image/jpeg', 'image/jpg', 'image/png'].includes(file.type.toLowerCase());
     if (!validMime) {
-      return Promise.reject(
-        new Error(`Unsupported file type "${file.type}". Upload a JPG or PNG attendance sheet photo.`),
+      throw new Error(
+        `Unsupported file type "${file.type}". Upload a JPG or PNG attendance sheet photo.`,
       );
     }
     if (file.size > MAX_PHOTO_BYTES) {
-      return Promise.reject(new Error(`"${file.name}" exceeds the 10 MB limit.`));
+      throw new Error(`"${file.name}" exceeds the 10 MB limit.`);
     }
 
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
     const storagePath = `units/${unitId}/reports/${reportId}/attendance/${Date.now()}_${safeName}`;
-    const sRef = storageRef(this.fb.storage, storagePath);
 
-    return new Promise<AttendanceSheetPhoto>((resolve, reject) => {
-      const task = uploadBytesResumable(sRef, file, { contentType: file.type });
+    await this.storage.uploadFile(storagePath, file, file.type, 'attendance', onProgress);
 
-      task.on(
-        'state_changed',
-        (snapshot) => {
-          if (onProgress && snapshot.totalBytes > 0) {
-            onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100));
-          }
-        },
-        (err) => reject(err),
-        async () => {
-          try {
-            if (previous?.storagePath) {
-              try {
-                await deleteObject(storageRef(this.fb.storage, previous.storagePath));
-              } catch {
-                // Ignore cleanup error
-              }
-            }
-            const sheet: AttendanceSheetPhoto = {
-              storagePath,
-              fileName: file.name,
-              contentType: file.type,
-              sizeBytes: file.size,
-              uploadedBy: userId,
-              uploadedAt: new Date().toISOString(),
-            };
-            await this.updateReport(reportId, { attendanceSheet: sheet });
-            resolve(sheet);
-          } catch (e) {
-            reject(e);
-          }
-        },
-      );
-    });
+    if (previous?.storagePath) {
+      try {
+        await this.storage.deleteFile(previous.storagePath);
+      } catch {
+        // Ignore cleanup error
+      }
+    }
+
+    const sheet: AttendanceSheetPhoto = {
+      storagePath,
+      fileName: file.name,
+      contentType: file.type,
+      sizeBytes: file.size,
+      uploadedBy: userId,
+      uploadedAt: new Date().toISOString(),
+    };
+    await this.updateReport(reportId, { attendanceSheet: sheet });
+    return sheet;
   }
 
   async removeAttendanceSheet(
@@ -313,7 +270,7 @@ export class ReportService {
     sheet: AttendanceSheetPhoto,
   ): Promise<void> {
     try {
-      await deleteObject(storageRef(this.fb.storage, sheet.storagePath));
+      await this.storage.deleteFile(sheet.storagePath);
     } catch {
       // Ignore if already removed
     }
@@ -321,10 +278,10 @@ export class ReportService {
   }
 
   async getStorageDownloadUrl(storagePath: string): Promise<string> {
-    return getDownloadURL(storageRef(this.fb.storage, storagePath));
+    return this.storage.getDownloadUrl(storagePath);
   }
 
   async getStorageBytes(storagePath: string): Promise<ArrayBuffer> {
-    return getBytes(storageRef(this.fb.storage, storagePath));
+    return this.storage.getBytes(storagePath);
   }
 }

@@ -1,10 +1,9 @@
 import { Injectable, inject } from '@angular/core';
-import { ref as storageRef, uploadBytes } from 'firebase/storage';
 import { MimeType, TemplateHandler } from 'easy-template-x';
 import JSZip from 'jszip';
-import { FirebaseService } from '../firebase.service';
 import { ActivityReport } from '../models/nss.models';
 import { ReportService } from './report.service';
+import { StorageService } from './storage.service';
 import { TemplateService } from './template.service';
 
 export interface ExportOptions {
@@ -15,7 +14,7 @@ export interface ExportOptions {
 
 @Injectable({ providedIn: 'root' })
 export class DocxGeneratorService {
-  private readonly fb = inject(FirebaseService);
+  private readonly storage = inject(StorageService);
   private readonly reportService = inject(ReportService);
   private readonly templateService = inject(TemplateService);
 
@@ -136,9 +135,12 @@ export class DocxGeneratorService {
     if (cacheToStorage) {
       try {
         const storagePath = `units/${report.unitId}/reports/${report.reportId}/generated/${fileName}`;
-        await uploadBytes(storageRef(this.fb.storage, storagePath), blob, {
-          contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        });
+        await this.storage.uploadFile(
+          storagePath,
+          blob,
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'generated',
+        );
         await this.reportService.updateReport(report.reportId, { generatedDocPath: storagePath });
       } catch {
         // Non-blocking
