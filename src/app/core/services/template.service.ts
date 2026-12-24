@@ -52,13 +52,11 @@ export class TemplateService {
 
   async listTemplates(unitId: string): Promise<ReportTemplate[]> {
     const snap = await getDocs(
-      query(
-        collection(this.fb.db, 'templates'),
-        where('unitId', '==', unitId),
-        orderBy('uploadedAt', 'desc'),
-      ),
+      query(collection(this.fb.db, 'templates'), where('unitId', '==', unitId)),
     );
-    return snap.docs.map((d) => ({ ...(d.data() as ReportTemplate), templateId: d.id }));
+    return snap.docs
+      .map((d) => ({ ...(d.data() as ReportTemplate), templateId: d.id }))
+      .sort((a, b) => (b.uploadedAt || '').localeCompare(a.uploadedAt || ''));
   }
 
   async getActiveReportTemplate(unitId: string): Promise<ReportTemplate | null> {

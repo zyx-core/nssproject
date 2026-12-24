@@ -54,13 +54,11 @@ export class ReportService {
 
   async listUnitReports(unitId: string): Promise<ActivityReport[]> {
     const snap = await getDocs(
-      query(
-        collection(this.fb.db, 'reports'),
-        where('unitId', '==', unitId),
-        orderBy('activityDate', 'desc'),
-      ),
+      query(collection(this.fb.db, 'reports'), where('unitId', '==', unitId)),
     );
-    return snap.docs.map((d) => this.normalizeReport(d.id, d.data()));
+    return snap.docs
+      .map((d) => this.normalizeReport(d.id, d.data()))
+      .sort((a, b) => (b.activityDate || '').localeCompare(a.activityDate || ''));
   }
 
   async getReport(reportId: string): Promise<ActivityReport | null> {
