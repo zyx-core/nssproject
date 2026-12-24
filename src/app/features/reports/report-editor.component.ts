@@ -439,9 +439,9 @@ interface PendingUpload {
                 @if (report()!.status === 'Draft') {
                   <button
                     type="button"
-                    (click)="deleteDraft()"
-                    [disabled]="saving()"
-                    class="px-3 py-2 rounded text-error hover:bg-error-container font-label text-label-md cursor-pointer"
+                    (click)="showDeleteModal.set(true)"
+                    [disabled]="saving() || deleting()"
+                    class="px-3 py-2 rounded text-error hover:bg-error-container font-label text-label-md cursor-pointer disabled:opacity-50"
                   >
                     Delete
                   </button>
@@ -470,6 +470,69 @@ interface PendingUpload {
               </div>
             </div>
           </footer>
+        }
+
+        <!-- Delete Draft Confirmation Modal -->
+        @if (showDeleteModal()) {
+          <div class="no-print fixed inset-0 z-50 bg-on-surface/50 flex items-center justify-center p-page-margin">
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-modal-title"
+              class="bg-surface border border-outline-variant rounded-md w-full max-w-md overflow-hidden shadow-lg"
+            >
+              <header class="px-gutter-lg py-gutter-md border-b border-outline-variant flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-error text-[20px]" aria-hidden="true">delete_forever</span>
+                  <h2 id="delete-modal-title" class="font-title text-title-lg text-on-surface">Delete Draft Report?</h2>
+                </div>
+                <button
+                  type="button"
+                  [disabled]="deleting()"
+                  (click)="showDeleteModal.set(false)"
+                  aria-label="Close confirmation"
+                  class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-variant hover:bg-surface-container cursor-pointer disabled:opacity-50"
+                >
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+                </button>
+              </header>
+
+              <div class="p-gutter-lg flex flex-col gap-gutter-sm">
+                <p class="font-body text-body-md text-on-surface">
+                  Are you sure you want to permanently delete
+                  <strong>{{ formTitle || 'Untitled Activity' }}</strong>?
+                </p>
+                <p class="font-body text-body-sm text-on-surface-variant">
+                  This will remove the draft, all uploaded activity photos, and the attached attendance sheet. This action cannot be undone.
+                </p>
+              </div>
+
+              <footer class="px-gutter-lg py-gutter-md border-t border-outline-variant bg-surface-container/50 flex items-center justify-end gap-gutter-sm">
+                <button
+                  type="button"
+                  [disabled]="deleting()"
+                  (click)="showDeleteModal.set(false)"
+                  class="px-4 py-2 rounded border border-outline-variant bg-surface text-on-surface hover:bg-surface-container font-label text-label-lg cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  [disabled]="deleting()"
+                  (click)="confirmDeleteDraft()"
+                  class="inline-flex items-center gap-2 px-4 py-2 rounded bg-error text-on-error hover:opacity-90 font-label text-label-lg cursor-pointer disabled:opacity-60"
+                >
+                  @if (deleting()) {
+                    <span class="w-4 h-4 rounded-full border-2 border-on-error/40 border-t-on-error animate-spin"></span>
+                    <span>Deleting...</span>
+                  } @else {
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span>
+                    <span>Delete Draft</span>
+                  }
+                </button>
+              </footer>
+            </section>
+          </div>
         }
 
         <!-- AI Chatbot Modal Drawer -->
@@ -619,6 +682,8 @@ export class ReportEditorComponent implements OnInit {
 
   readonly loading = signal(true);
   readonly saving = signal(false);
+  readonly deleting = signal(false);
+  readonly showDeleteModal = signal(false);
   readonly generatingDocx = signal(false);
   readonly aiLoading = signal(false);
   readonly showAiDrawer = signal(false);
@@ -770,16 +835,20 @@ export class ReportEditorComponent implements OnInit {
     }
   }
 
-  async deleteDraft(): Promise<void> {
+  async confirmDeleteDraft(): Promise<void> {
     const r = this.report();
     if (!r) return;
-    this.saving.set(true);
+    this.deleting.set(true);
+    this.error.set('');
     try {
       await this.reportService.deleteDraftReport(r.reportId);
-      await this.router.navigateByUrl('/reports');
+      this.showDeleteModal.set(false);
+      await this.router.navigate(['/reports'], { queryParams: { deleted: '1' } });
     } catch (e: unknown) {
       this.error.set(e instanceof Error ? e.message : 'Delete failed.');
-      this.saving.set(false);
+      this.showDeleteModal.set(false);
+    } finally {
+      this.deleting.set(false);
     }
   }
 

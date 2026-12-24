@@ -1,6 +1,6 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { ActivityReport, ReportStatus } from '../../core/models/nss.models';
 import { DocxGeneratorService, ExportOptions } from '../../core/services/docx-generator.service';
@@ -78,6 +78,18 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
         </div>
 
         <app-error-banner [message]="error()" [showRetry]="true" (retry)="loadReports()" />
+
+        @if (successBanner()) {
+          <div role="status" class="rounded-md bg-emerald-container border border-emerald/40 px-gutter-md py-3 flex items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-emerald text-[20px] shrink-0" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-lg text-on-emerald-container">{{ successBanner() }}</span>
+            </div>
+            <button type="button" (click)="successBanner.set('')" aria-label="Dismiss notification" class="text-on-emerald-container hover:opacity-75 cursor-pointer">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+            </button>
+          </div>
+        }
 
         <!-- Filter & Search Bar -->
         <section class="bg-surface border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-md">
@@ -478,6 +490,8 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
 })
 export class DateReportsComponent implements OnInit {
   readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly reportService = inject(ReportService);
   private readonly docx = inject(DocxGeneratorService);
 
@@ -485,6 +499,7 @@ export class DateReportsComponent implements OnInit {
   readonly loading = signal(false);
   readonly zipping = signal(false);
   readonly error = signal('');
+  readonly successBanner = signal('');
   readonly showExportModal = signal(false);
 
   readonly preset = signal<'today' | 'week' | 'month' | 'all' | 'custom'>('month');
@@ -550,6 +565,10 @@ export class DateReportsComponent implements OnInit {
   );
 
   async ngOnInit(): Promise<void> {
+    if (this.route.snapshot.queryParamMap.get('deleted') === '1') {
+      this.successBanner.set('Draft report permanently deleted.');
+      this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
+    }
     this.applyPreset('month');
     await this.loadReports();
   }

@@ -63,7 +63,7 @@ export class DocxGeneratorService {
         const bytes = await this.reportService.getStorageBytes(photo.storagePath);
         return {
           _type: 'image' as const,
-          source: new Uint8Array(bytes),
+          source: bytes,
           format: this.detectMimeType(photo.contentType, photo.fileName),
           width: 240,
           height: 170,
@@ -89,7 +89,7 @@ export class DocxGeneratorService {
       );
       attendanceSheetPhoto = {
         _type: 'image' as const,
-        source: new Uint8Array(sheetBytes),
+        source: sheetBytes,
         format: this.detectMimeType(
           report.attendanceSheet.contentType,
           report.attendanceSheet.fileName,
