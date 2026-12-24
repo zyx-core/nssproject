@@ -9,9 +9,6 @@
     "test": "ng test"
   },
   "private": true,
-  "engines": {
-    "node": "22.x"
-  },
   "dependencies": {
     "@angular/common": "^19.2.0",
     "@angular/compiler": "^19.2.0",
@@ -24,7 +21,7 @@
     "@supabase/supabase-js": "^2.121.0",
     "easy-template-x": "^8.1.2",
     "firebase": "^13.5.1",
-    "firebase-admin": "^14.7.0",
+    "firebase-admin": "^12.7.0",
     "jszip": "^3.10.2",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0",
