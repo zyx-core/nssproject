@@ -8,6 +8,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const caller = await verifyBearerToken(req.headers.authorization);
 
     if (req.method === 'GET') {
+      if (req.query['list'] === '1') {
+        if (caller.role !== 'admin' || !caller.unitId) {
+          throw new HttpError(403, 'Only unit Admins can list users.');
+        }
+        const db = getAdminDb();
+        const [unitSnap, pendingSnap] = await Promise.all([
+          db.collection('users').where('unitId', '==', caller.unitId).get(),
+          db.collection('users').where('role', '==', 'pending').get(),
+        ]);
+
+        const byId = new Map<string, Record<string, unknown>>();
+        for (const docSnap of unitSnap.docs) {
+          byId.set(docSnap.id, { ...docSnap.data(), userId: docSnap.id });
+        }
+        for (const docSnap of pendingSnap.docs) {
+          const data = docSnap.data();
+          if (!data['unitId'] && !byId.has(docSnap.id)) {
+            byId.set(docSnap.id, { ...data, userId: docSnap.id });
+          }
+        }
+
+        res.status(200).json({ users: Array.from(byId.values()) });
+        return;
+      }
+
       const targetUid = typeof req.query['uid'] === 'string' ? req.query['uid'] : caller.uid;
 
       if (targetUid !== caller.uid && caller.role !== 'admin') {

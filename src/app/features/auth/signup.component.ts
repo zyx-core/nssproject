@@ -213,7 +213,11 @@ export class SignupComponent implements OnInit {
 
   async ngOnInit(): Promise<void> {
     try {
-      this.units.set(await this.auth.listAvailableUnits());
+      const list = await this.auth.listAvailableUnits();
+      this.units.set(list);
+      if (list.length === 1) {
+        this.selectedUnitId = list[0].unitId;
+      }
     } catch {
       // Optional if units have not been seeded yet
     }
