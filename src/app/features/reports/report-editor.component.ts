@@ -508,6 +508,8 @@ interface PendingUpload {
                   }
                 </div>
 
+                <app-error-banner [message]="chatError()" />
+
                 @if (chatReply()) {
                   <div class="rounded bg-surface-container p-3 flex flex-col gap-2 max-h-60 overflow-y-auto">
                     <span class="font-label text-label-sm text-primary">AI Suggestion</span>
@@ -625,6 +627,7 @@ export class ReportEditorComponent implements OnInit {
 
   readonly aiDraftPreview = signal('');
   readonly chatReply = signal('');
+  readonly chatError = signal('');
   readonly aiQuota = signal<AiQuota | null>(null);
 
   formDate = '';
@@ -926,7 +929,8 @@ export class ReportEditorComponent implements OnInit {
       this.aiDraftPreview.set(res.draft);
       this.aiQuota.set(res.quota);
     } catch (e: unknown) {
-      this.error.set(e instanceof Error ? e.message : 'AI expansion failed.');
+      const httpErr = e as { error?: { error?: string }; message?: string };
+      this.error.set(httpErr?.error?.error || httpErr?.message || 'AI expansion failed.');
     } finally {
       this.aiLoading.set(false);
     }
@@ -940,7 +944,7 @@ export class ReportEditorComponent implements OnInit {
   async askAiChat(): Promise<void> {
     if (!this.chatQuestion.trim()) return;
     this.aiLoading.set(true);
-    this.error.set('');
+    this.chatError.set('');
     try {
       const res = await this.aiService.askChatbot(this.chatQuestion, {
         activityDate: this.formDate,
@@ -955,7 +959,8 @@ export class ReportEditorComponent implements OnInit {
       this.aiQuota.set(res.quota);
       this.chatQuestion = '';
     } catch (e: unknown) {
-      this.error.set(e instanceof Error ? e.message : 'AI chatbot failed.');
+      const httpErr = e as { error?: { error?: string }; message?: string };
+      this.chatError.set(httpErr?.error?.error || httpErr?.message || 'AI chatbot failed.');
     } finally {
       this.aiLoading.set(false);
     }

@@ -96,7 +96,7 @@ export async function callFreeTierLlm(systemPrompt: string, userPrompt: string):
   // Default: Google Gemini API (Free Tier)
   const apiKey = process.env['GEMINI_API_KEY'];
   if (!apiKey) throw new HttpError(503, 'AI service is not configured (GEMINI_API_KEY missing).');
-  const model = process.env['AI_MODEL'] || 'gemini-2.0-flash';
+  const model = process.env['AI_MODEL'] || 'gemini-3.8-flash';
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
