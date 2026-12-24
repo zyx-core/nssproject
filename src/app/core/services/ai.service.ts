@@ -1,6 +1,6 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { AuthService } from '../auth.service';
 import { ActivityReport, AiQuota } from '../models/nss.models';
 
@@ -27,11 +27,13 @@ export class AiService {
     const token = await this.auth.getIdToken();
     const headers = new HttpHeaders({ Authorization: `Bearer ${token}` });
     return firstValueFrom(
-      this.http.post<{ draft: string; quota: AiQuota }>(
-        '/api/draft',
-        { report: this.sanitizeReportForAi(report) },
-        { headers },
-      ),
+      this.http
+        .post<{ draft: string; quota: AiQuota }>(
+          '/api/draft',
+          { report: this.sanitizeReportForAi(report) },
+          { headers },
+        )
+        .pipe(timeout(12000)),
     );
   }
 
@@ -42,11 +44,13 @@ export class AiService {
     const token = await this.auth.getIdToken();
     const headers = new HttpHeaders({ Authorization: `Bearer ${token}` });
     return firstValueFrom(
-      this.http.post<{ reply: string; quota: AiQuota }>(
-        '/api/chat',
-        { message, report: this.sanitizeReportForAi(report) },
-        { headers },
-      ),
+      this.http
+        .post<{ reply: string; quota: AiQuota }>(
+          '/api/chat',
+          { message, report: this.sanitizeReportForAi(report) },
+          { headers },
+        )
+        .pipe(timeout(12000)),
     );
   }
 }

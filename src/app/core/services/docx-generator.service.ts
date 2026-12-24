@@ -110,21 +110,41 @@ export class DocxGeneratorService {
     });
 
     const data: Record<string, unknown> = {
-      date: options.includeMetadata ? this.formatDateDDMMYYYY(report.activityDate) : '-',
-      duration: options.includeMetadata ? report.duration || '-' : '-',
-      program: options.includeMetadata ? report.title || '-' : '-',
-      volunteersParticipated: options.includeMetadata ? report.participants || 0 : '-',
-      place: options.includeMetadata ? report.place || '-' : '-',
-      highlightsOfProgram: options.includeHighlights ? report.summary || '-' : '-',
+      date: options.includeMetadata ? this.formatDateDDMMYYYY(report.activityDate) : '',
+      duration: options.includeMetadata ? report.duration || '' : '',
+      program: options.includeMetadata ? report.title || '' : '',
+      volunteersParticipated: options.includeMetadata ? report.participants || 0 : '',
+      place: options.includeMetadata ? report.place || '' : '',
+      highlightsOfProgram: options.includeHighlights
+        ? report.summary || report.notes || ''
+        : '',
       photos: imageEntries.map((img, i) => ({ index: i + 1, image: img })),
       photoRows,
-      attendanceSheetPhoto,
+      attendanceSheetPhoto: report.attendanceSheet?.storagePath ? attendanceSheetPhoto : '',
     };
 
-    const output = await handler.process(templateBuffer, data as never);
-    return new Blob([output], {
+    const rawOutput = await handler.process(templateBuffer, data as never);
+    const cleaned = await this.stripUnreplacedPlaceholders(rawOutput);
+    return new Blob([cleaned], {
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     });
+  }
+
+  private async stripUnreplacedPlaceholders(docxBytes: ArrayBuffer | Uint8Array): Promise<ArrayBuffer> {
+    const zip = await JSZip.loadAsync(docxBytes);
+    const xmlPaths = Object.keys(zip.files).filter(
+      (name) => name.startsWith('word/') && name.endsWith('.xml'),
+    );
+    const tagPattern = /\{\{[^}]*\}\}/g;
+
+    for (const path of xmlPaths) {
+      const content = await zip.file(path)!.async('string');
+      if (tagPattern.test(content)) {
+        zip.file(path, content.replace(tagPattern, ''));
+      }
+    }
+
+    return zip.generateAsync({ type: 'arraybuffer' });
   }
 
   async downloadSingleReport(report: ActivityReport, cacheToStorage = true): Promise<void> {

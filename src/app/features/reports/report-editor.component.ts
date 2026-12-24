@@ -67,19 +67,20 @@ interface PendingUpload {
               <button
                 type="button"
                 (click)="downloadDocx()"
-                [disabled]="generatingDocx()"
+                [disabled]="generatingDocx() || preparingPrint()"
                 class="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-outline-variant bg-surface text-on-surface hover:bg-surface-container font-label text-label-md cursor-pointer disabled:opacity-50"
               >
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">download</span>
-                <span>{{ generatingDocx() ? 'Generating...' : '.docx' }}</span>
+                <span>{{ generatingDocx() ? 'Loading images...' : '.docx' }}</span>
               </button>
               <button
                 type="button"
                 (click)="printReport()"
-                class="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-outline-variant bg-surface text-on-surface hover:bg-surface-container font-label text-label-md cursor-pointer"
+                [disabled]="preparingPrint() || generatingDocx()"
+                class="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-outline-variant bg-surface text-on-surface hover:bg-surface-container font-label text-label-md cursor-pointer disabled:opacity-50"
               >
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">print</span>
-                <span>Print PDF</span>
+                <span>{{ preparingPrint() ? 'Loading images...' : 'Print PDF' }}</span>
               </button>
             </div>
           </div>
@@ -113,11 +114,12 @@ interface PendingUpload {
               <label class="flex flex-col gap-1.5">
                 <span class="font-label text-label-md text-on-surface inline-flex items-center gap-1">
                   <span class="material-symbols-outlined text-outline text-[15px]" aria-hidden="true">calendar_today</span>
-                  Date
+                  Date <span class="text-error">*</span>
                 </span>
                 <input
                   type="date"
                   [(ngModel)]="formDate"
+                  required
                   [disabled]="!canEdit()"
                   class="w-full rounded border border-outline-variant bg-surface px-3 py-2 font-mono text-mono-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-container/60"
                 />
@@ -126,11 +128,12 @@ interface PendingUpload {
               <label class="flex flex-col gap-1.5">
                 <span class="font-label text-label-md text-on-surface inline-flex items-center gap-1">
                   <span class="material-symbols-outlined text-outline text-[15px]" aria-hidden="true">schedule</span>
-                  Duration
+                  Duration <span class="text-error">*</span>
                 </span>
                 <input
                   type="text"
                   [(ngModel)]="formDuration"
+                  required
                   [disabled]="!canEdit()"
                   placeholder="e.g. 2 hrs or 9:00 AM to 11:00 AM"
                   class="w-full rounded border border-outline-variant bg-surface px-3 py-2 text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-container/60"
@@ -140,11 +143,12 @@ interface PendingUpload {
               <label class="flex flex-col gap-1.5 sm:col-span-2">
                 <span class="font-label text-label-md text-on-surface inline-flex items-center gap-1">
                   <span class="material-symbols-outlined text-outline text-[15px]" aria-hidden="true">title</span>
-                  Program
+                  Program <span class="text-error">*</span>
                 </span>
                 <input
                   type="text"
                   [(ngModel)]="formTitle"
+                  required
                   [disabled]="!canEdit()"
                   placeholder="Enter program name"
                   class="w-full rounded border border-outline-variant bg-surface px-3 py-2 text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-container/60"
@@ -154,11 +158,12 @@ interface PendingUpload {
               <label class="flex flex-col gap-1.5">
                 <span class="font-label text-label-md text-on-surface inline-flex items-center gap-1">
                   <span class="material-symbols-outlined text-outline text-[15px]" aria-hidden="true">groups</span>
-                  No. of Volunteers Participated
+                  No. of Volunteers Participated <span class="text-error">*</span>
                 </span>
                 <input
                   type="number"
                   [(ngModel)]="formParticipants"
+                  required
                   [disabled]="!canEdit()"
                   min="1"
                   class="w-full rounded border border-outline-variant bg-surface px-3 py-2 text-body-md text-on-surface tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-container/60"
@@ -168,11 +173,12 @@ interface PendingUpload {
               <label class="flex flex-col gap-1.5">
                 <span class="font-label text-label-md text-on-surface inline-flex items-center gap-1">
                   <span class="material-symbols-outlined text-outline text-[15px]" aria-hidden="true">location_on</span>
-                  Place
+                  Place <span class="text-error">*</span>
                 </span>
                 <input
                   type="text"
                   [(ngModel)]="formPlace"
+                  required
                   [disabled]="!canEdit()"
                   placeholder="Venue, City"
                   class="w-full rounded border border-outline-variant bg-surface px-3 py-2 text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-container/60"
@@ -189,10 +195,13 @@ interface PendingUpload {
             </header>
 
             <label class="flex flex-col gap-1.5">
-              <span class="font-label text-label-md text-on-surface">Activity Notes &amp; Hints</span>
+              <span class="font-label text-label-md text-on-surface">
+                Activity Notes &amp; Hints <span class="text-error">*</span>
+              </span>
               <textarea
                 rows="3"
                 [(ngModel)]="formNotes"
+                required
                 [disabled]="!canEdit()"
                 placeholder="Enter key activity notes and hints..."
                 class="w-full rounded border border-outline-variant bg-surface px-3 py-2.5 text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-container/60"
@@ -211,6 +220,13 @@ interface PendingUpload {
                   {{ aiLoading() ? 'Expanding...' : 'Rephrase & Expand with AI' }}
                 </span>
               </button>
+            }
+
+            @if (aiFallbackMessage()) {
+              <div role="status" class="rounded border border-amber-accent/40 bg-amber-banner p-3 flex items-start gap-2">
+                <span class="material-symbols-outlined text-amber-accent text-[18px] shrink-0 mt-0.5" aria-hidden="true">info</span>
+                <span class="font-body text-body-sm text-on-amber-banner">{{ aiFallbackMessage() }}</span>
+              </div>
             }
 
             @if (aiDraftPreview()) {
@@ -685,7 +701,9 @@ export class ReportEditorComponent implements OnInit {
   readonly deleting = signal(false);
   readonly showDeleteModal = signal(false);
   readonly generatingDocx = signal(false);
+  readonly preparingPrint = signal(false);
   readonly aiLoading = signal(false);
+  readonly aiFallbackMessage = signal('');
   readonly showAiDrawer = signal(false);
   readonly message = signal('');
   readonly error = signal('');
@@ -784,9 +802,38 @@ export class ReportEditorComponent implements OnInit {
     }
   }
 
-  async saveDetails(): Promise<void> {
+  private validateMandatoryFields(): string | null {
+    const missing: string[] = [];
+    if (!this.formDate.trim()) missing.push('Date');
+    if (!this.formDuration.trim()) missing.push('Duration');
+    if (!this.formTitle.trim()) missing.push('Program');
+    if (!this.formParticipants || Number(this.formParticipants) < 1) {
+      missing.push('No. of Volunteers Participated');
+    }
+    if (!this.formPlace.trim()) missing.push('Place');
+    if (!this.formNotes.trim()) missing.push('Activity Notes & Hints');
+
+    if (missing.length > 0) {
+      return `Please fill in all required fields: ${missing.join(', ')}.`;
+    }
+    return null;
+  }
+
+  async saveDetails(): Promise<boolean> {
     const r = this.report();
-    if (!r) return;
+    if (!r) return false;
+
+    const validationErr = this.validateMandatoryFields();
+    if (validationErr) {
+      this.error.set(validationErr);
+      return false;
+    }
+
+    // If Highlights of program was not generated/entered, copy Hints into it
+    if (!this.formSummary.trim() && this.formNotes.trim()) {
+      this.formSummary = this.formNotes.trim();
+    }
+
     this.saving.set(true);
     this.error.set('');
     this.message.set('');
@@ -797,15 +844,17 @@ export class ReportEditorComponent implements OnInit {
         title: this.formTitle.trim(),
         participants: Number(this.formParticipants) || 0,
         place: this.formPlace.trim(),
-        notes: this.formNotes,
-        summary: this.formSummary,
+        notes: this.formNotes.trim(),
+        summary: this.formSummary.trim(),
         photoCount: this.photos().length,
       };
       await this.reportService.updateReport(r.reportId, patch);
       this.report.set({ ...r, ...patch });
       this.message.set('Draft saved.');
+      return true;
     } catch (e: unknown) {
       this.error.set(e instanceof Error ? e.message : 'Failed to save draft.');
+      return false;
     } finally {
       this.saving.set(false);
     }
@@ -818,11 +867,9 @@ export class ReportEditorComponent implements OnInit {
       this.error.set('Please attach the signed attendance sheet photo (Page 2) before submitting.');
       return;
     }
-    if (!this.formTitle.trim()) {
-      this.error.set('Please enter a Program title before submitting.');
-      return;
-    }
-    await this.saveDetails();
+    const saved = await this.saveDetails();
+    if (!saved) return;
+
     this.saving.set(true);
     try {
       await this.reportService.submitReport(r.reportId);
@@ -978,12 +1025,57 @@ export class ReportEditorComponent implements OnInit {
     }
   }
 
-  printReport(): void {
-    window.print();
+  async printReport(): Promise<void> {
+    const r = this.report();
+    if (!r) return;
+    this.preparingPrint.set(true);
+    this.error.set('');
+    try {
+      // 1. Ensure all signed photo URLs and the Page 2 attendance sheet URL are fetched
+      await Promise.all(
+        this.photos().map(async (p) => {
+          if (!this.photoUrls()[p.photoId]) {
+            await this.loadPhotoUrl(p);
+          }
+        }),
+      );
+      if (r.attendanceSheet?.storagePath && !this.attendanceSheetUrl()) {
+        this.attendanceSheetUrl.set(
+          await this.reportService.getStorageDownloadUrl(r.attendanceSheet.storagePath),
+        );
+      }
+
+      // 2. Preload and decode every image in memory before opening print preview
+      const urls = [
+        ...this.photos().map((p) => this.photoUrls()[p.photoId]).filter(Boolean),
+        this.attendanceSheetUrl(),
+      ].filter(Boolean);
+
+      await Promise.all(
+        urls.map(
+          (src) =>
+            new Promise<void>((resolve) => {
+              const img = new Image();
+              img.onload = () => resolve();
+              img.onerror = () => resolve();
+              img.src = src;
+            }),
+        ),
+      );
+
+      // Give Angular one tick to render any newly populated src attributes
+      await new Promise((r) => setTimeout(r, 80));
+      window.print();
+    } catch (e: unknown) {
+      this.error.set(e instanceof Error ? e.message : 'Could not load images for printing.');
+    } finally {
+      this.preparingPrint.set(false);
+    }
   }
 
   async rephraseAndExpand(): Promise<void> {
     this.aiLoading.set(true);
+    this.aiFallbackMessage.set('');
     this.error.set('');
     try {
       const res = await this.aiService.rephraseAndExpand({
@@ -995,11 +1087,18 @@ export class ReportEditorComponent implements OnInit {
         notes: this.formNotes,
         summary: this.formSummary,
       });
-      this.aiDraftPreview.set(res.draft);
-      this.aiQuota.set(res.quota);
-    } catch (e: unknown) {
-      const httpErr = e as { error?: { error?: string }; message?: string };
-      this.error.set(httpErr?.error?.error || httpErr?.message || 'AI expansion failed.');
+      if (!res.draft) {
+        this.aiFallbackMessage.set(
+          "Sorry, AI expansion couldn't generate text right now. Please add Highlights of program manually.",
+        );
+      } else {
+        this.aiDraftPreview.set(res.draft);
+        this.aiQuota.set(res.quota);
+      }
+    } catch {
+      this.aiFallbackMessage.set(
+        "Sorry, AI expansion couldn't complete right now. Please add or edit Highlights of program manually.",
+      );
     } finally {
       this.aiLoading.set(false);
     }
