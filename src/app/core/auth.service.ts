@@ -5,14 +5,15 @@ import {
   User,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   updateProfile,
 } from 'firebase/auth';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, orderBy, query, setDoc } from 'firebase/firestore';
 import { FirebaseService } from './firebase.service';
-import { NssUser, UserRole } from './models/nss.models';
+import { NssUnit, NssUser, UserRole } from './models/nss.models';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -26,11 +27,13 @@ export class AuthService {
   readonly authReady = signal(false);
 
   readonly isSignedIn = computed(() => this.firebaseUser() !== null);
-  readonly isAdmin = computed(() => this.role() === 'admin');
-  readonly isPO = computed(() => this.role() === 'po');
-  readonly isVolunteer = computed(() => this.role() === 'volunteer');
+  readonly isAdmin = computed(() => this.role() === 'admin' && this.unitId() !== null);
+  readonly isVolunteer = computed(() => this.role() === 'volunteer' && this.unitId() !== null);
   readonly hasUnitAccess = computed(
-    () => this.role() === 'admin' || (this.role() !== 'pending' && this.unitId() !== null),
+    () =>
+      (this.role() === 'admin' || this.role() === 'volunteer') &&
+      this.unitId() !== null &&
+      this.profile()?.active !== false,
   );
 
   constructor() {
@@ -49,9 +52,16 @@ export class AuthService {
     });
   }
 
+  async listAvailableUnits(): Promise<NssUnit[]> {
+    const snap = await getDocs(query(collection(this.fb.db, 'units'), orderBy('name', 'asc')));
+    return snap.docs.map((d) => ({ ...(d.data() as NssUnit), unitId: d.id }));
+  }
+
   async syncUserSession(user: User, forceRefresh = false): Promise<void> {
     const tokenResult = await user.getIdTokenResult(forceRefresh);
-    const claimRole = (tokenResult.claims['role'] as UserRole | undefined) ?? 'pending';
+    const rawRole = tokenResult.claims['role'] as string | undefined;
+    const claimRole: UserRole =
+      rawRole === 'admin' || rawRole === 'volunteer' ? rawRole : 'pending';
     const claimUnitId = (tokenResult.claims['unitId'] as string | undefined) ?? null;
 
     this.role.set(claimRole);
@@ -64,12 +74,13 @@ export class AuthService {
       const now = new Date().toISOString();
       const newProfile: NssUser = {
         userId: user.uid,
-        name: user.displayName || user.email?.split('@')[0] || 'NSS User',
+        name: user.displayName || user.email?.split('@')[0] || 'NSS Volunteer',
         email: user.email || '',
-        role: claimRole,
+        role: 'pending',
         unitId: claimUnitId,
-        active: true,
+        active: claimRole !== 'pending',
         createdAt: now,
+        lastActiveAt: now,
       };
       await setDoc(userRef, newProfile);
       this.profile.set(newProfile);
@@ -85,17 +96,41 @@ export class AuthService {
   }
 
   async signInWithEmail(email: string, password: string): Promise<void> {
-    await signInWithEmailAndPassword(this.fb.auth, email, password);
+    await signInWithEmailAndPassword(this.fb.auth, email.trim(), password);
     await this.router.navigateByUrl('/reports');
   }
 
-  async registerWithEmail(name: string, email: string, password: string): Promise<void> {
-    const cred = await createUserWithEmailAndPassword(this.fb.auth, email, password);
-    if (name.trim()) {
-      await updateProfile(cred.user, { displayName: name.trim() });
+  async registerPendingVolunteer(
+    name: string,
+    email: string,
+    password: string,
+    requestedUnitId: string | null,
+  ): Promise<void> {
+    const cred = await createUserWithEmailAndPassword(this.fb.auth, email.trim(), password);
+    const cleanName = name.trim();
+    if (cleanName) {
+      await updateProfile(cred.user, { displayName: cleanName });
     }
-    await this.syncUserSession(cred.user, false);
-    await this.router.navigateByUrl('/reports');
+
+    const now = new Date().toISOString();
+    const profile: NssUser = {
+      userId: cred.user.uid,
+      name: cleanName || email.split('@')[0] || 'NSS Volunteer',
+      email: cred.user.email || email.trim(),
+      role: 'pending',
+      unitId: requestedUnitId || null,
+      active: false,
+      createdAt: now,
+      lastActiveAt: now,
+    };
+    await setDoc(doc(this.fb.db, 'users', cred.user.uid), profile);
+    this.profile.set(profile);
+    this.role.set('pending');
+    this.unitId.set(null);
+  }
+
+  async sendPasswordReset(email: string): Promise<void> {
+    await sendPasswordResetEmail(this.fb.auth, email.trim());
   }
 
   async getIdToken(): Promise<string> {

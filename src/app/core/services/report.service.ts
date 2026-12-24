@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import {
+  QueryConstraint,
   collection,
   deleteDoc,
   doc,
@@ -10,7 +11,6 @@ import {
   setDoc,
   updateDoc,
   where,
-  writeBatch,
 } from 'firebase/firestore';
 import {
   deleteObject,
@@ -22,10 +22,9 @@ import {
 import { FirebaseService } from '../firebase.service';
 import {
   ActivityReport,
-  AttendanceRecord,
+  AttendanceSheetPhoto,
   ReportPhoto,
   ReportStatus,
-  Student,
 } from '../models/nss.models';
 
 export const MAX_PHOTOS_PER_REPORT = 10;
@@ -37,37 +36,68 @@ export class ReportService {
 
   async listReportsByDateRange(
     unitId: string,
-    fromDate: string,
-    toDate: string,
+    fromDate?: string,
+    toDate?: string,
     statusFilter?: ReportStatus,
   ): Promise<ActivityReport[]> {
     const col = collection(this.fb.db, 'reports');
-    const constraints = [
-      where('unitId', '==', unitId),
-      where('activityDate', '>=', fromDate),
-      where('activityDate', '<=', toDate),
-      orderBy('activityDate', 'desc'),
-    ];
+    const constraints: QueryConstraint[] = [where('unitId', '==', unitId)];
     if (statusFilter) {
-      constraints.splice(1, 0, where('status', '==', statusFilter));
+      constraints.push(where('status', '==', statusFilter));
     }
+    if (fromDate) {
+      constraints.push(where('activityDate', '>=', fromDate));
+    }
+    if (toDate) {
+      constraints.push(where('activityDate', '<=', toDate));
+    }
+    constraints.push(orderBy('activityDate', 'desc'));
 
     const snap = await getDocs(query(col, ...constraints));
-    return snap.docs.map((d) => ({ ...(d.data() as ActivityReport), reportId: d.id }));
+    return snap.docs.map((d) => this.normalizeReport(d.id, d.data()));
+  }
+
+  async listUnitReports(unitId: string): Promise<ActivityReport[]> {
+    const snap = await getDocs(
+      query(
+        collection(this.fb.db, 'reports'),
+        where('unitId', '==', unitId),
+        orderBy('activityDate', 'desc'),
+      ),
+    );
+    return snap.docs.map((d) => this.normalizeReport(d.id, d.data()));
   }
 
   async getReport(reportId: string): Promise<ActivityReport | null> {
     const snap = await getDoc(doc(this.fb.db, 'reports', reportId));
     if (!snap.exists()) return null;
-    return { ...(snap.data() as ActivityReport), reportId: snap.id };
+    return this.normalizeReport(snap.id, snap.data());
+  }
+
+  private normalizeReport(id: string, raw: Record<string, unknown>): ActivityReport {
+    const legacyHours = raw['hours'];
+    const duration =
+      typeof raw['duration'] === 'string'
+        ? raw['duration']
+        : legacyHours !== undefined && legacyHours !== null
+          ? `${legacyHours} hrs`
+          : '';
+    return {
+      ...(raw as unknown as ActivityReport),
+      reportId: id,
+      duration,
+      place: (raw['place'] as string) || '',
+      notes: (raw['notes'] as string) || '',
+      summary: (raw['summary'] as string) || '',
+      participants: Number(raw['participants'] || 0),
+    };
   }
 
   async createDraftReport(
     unitId: string,
     userId: string,
     userName: string,
-    initial: Partial<ActivityReport>,
-    activeStudents: Student[],
+    initial: Partial<ActivityReport> = {},
   ): Promise<ActivityReport> {
     const now = new Date().toISOString();
     const reportRef = doc(collection(this.fb.db, 'reports'));
@@ -78,41 +108,20 @@ export class ReportService {
       createdBy: userId,
       createdByName: userName,
       activityDate: initial.activityDate || now.slice(0, 10),
-      title: initial.title?.trim() || 'Untitled Activity',
+      duration: initial.duration || '',
+      title: initial.title?.trim() || '',
       place: initial.place?.trim() || '',
-      participants: 0,
-      presentCount: 0,
-      absentCount: 0,
-      hours: Number(initial.hours) || 2,
+      participants: Number(initial.participants) || 0,
       notes: initial.notes || '',
       summary: initial.summary || '',
-      outcomes: initial.outcomes || '',
+      attendanceSheet: null,
+      photoCount: 0,
       status: 'Draft',
       createdAt: now,
       updatedAt: now,
     };
 
     await setDoc(reportRef, report);
-
-    // Initialize immutable attendance snapshot from currently active students
-    for (let i = 0; i < activeStudents.length; i += 450) {
-      const chunk = activeStudents.slice(i, i + 450);
-      const batch = writeBatch(this.fb.db);
-      for (const s of chunk) {
-        const attRef = doc(this.fb.db, 'reports', report.reportId, 'attendance', s.studentId);
-        const record: AttendanceRecord = {
-          studentId: s.studentId,
-          rollNo: s.rollNo,
-          name: s.name,
-          class: s.class,
-          batch: s.batch,
-          present: null,
-        };
-        batch.set(attRef, record);
-      }
-      await batch.commit();
-    }
-
     return report;
   }
 
@@ -123,13 +132,10 @@ export class ReportService {
     });
   }
 
-  async submitReport(reportId: string, presentCount: number, absentCount: number): Promise<void> {
+  async submitReport(reportId: string): Promise<void> {
     const now = new Date().toISOString();
     await updateDoc(doc(this.fb.db, 'reports', reportId), {
       status: 'Submitted',
-      participants: presentCount,
-      presentCount,
-      absentCount,
       submittedAt: now,
       updatedAt: now,
     });
@@ -153,61 +159,22 @@ export class ReportService {
   }
 
   async deleteDraftReport(reportId: string): Promise<void> {
+    const report = await this.getReport(reportId);
     const photos = await this.listPhotos(reportId);
     for (const p of photos) {
-      await this.deletePhoto(reportId, p);
+      await this.deletePhoto(reportId, p, photos.length);
     }
-    const attendance = await this.listAttendance(reportId);
-    for (let i = 0; i < attendance.length; i += 450) {
-      const batch = writeBatch(this.fb.db);
-      for (const a of attendance.slice(i, i + 450)) {
-        batch.delete(doc(this.fb.db, 'reports', reportId, 'attendance', a.studentId));
-      }
-      await batch.commit();
+    if (report?.attendanceSheet) {
+      await this.removeAttendanceSheet(reportId, report.attendanceSheet);
     }
     await deleteDoc(doc(this.fb.db, 'reports', reportId));
   }
 
-  // --- Attendance ---
-
-  async listAttendance(reportId: string): Promise<AttendanceRecord[]> {
-    const snap = await getDocs(
-      query(
-        collection(this.fb.db, 'reports', reportId, 'attendance'),
-        orderBy('rollNo', 'asc'),
-      ),
-    );
-    return snap.docs.map((d) => d.data() as AttendanceRecord);
-  }
-
-  async setAttendanceStatus(
-    reportId: string,
-    studentId: string,
-    present: boolean | null,
-  ): Promise<void> {
-    await updateDoc(doc(this.fb.db, 'reports', reportId, 'attendance', studentId), { present });
-  }
-
-  async markAllPresent(reportId: string, records: AttendanceRecord[]): Promise<void> {
-    for (let i = 0; i < records.length; i += 450) {
-      const batch = writeBatch(this.fb.db);
-      for (const r of records.slice(i, i + 450)) {
-        batch.update(doc(this.fb.db, 'reports', reportId, 'attendance', r.studentId), {
-          present: true,
-        });
-      }
-      await batch.commit();
-    }
-  }
-
-  // --- Photos (Firebase Cloud Storage, original bytes & EXIF preserved) ---
+  // --- Photos (Firebase Cloud Storage, original bytes preserved) ---
 
   async listPhotos(reportId: string): Promise<ReportPhoto[]> {
     const snap = await getDocs(
-      query(
-        collection(this.fb.db, 'reports', reportId, 'photos'),
-        orderBy('uploadedAt', 'asc'),
-      ),
+      query(collection(this.fb.db, 'reports', reportId, 'photos'), orderBy('uploadedAt', 'asc')),
     );
     return snap.docs.map((d) => ({ ...(d.data() as ReportPhoto), photoId: d.id }));
   }
@@ -221,7 +188,9 @@ export class ReportService {
   ): Promise<ReportPhoto> {
     const validMime = ['image/jpeg', 'image/jpg', 'image/png'].includes(file.type.toLowerCase());
     if (!validMime) {
-      return Promise.reject(new Error(`Unsupported file type "${file.type}". Only JPG, JPEG, and PNG are allowed.`));
+      return Promise.reject(
+        new Error(`Unsupported file type "${file.type}". Only JPG, JPEG, and PNG are allowed.`),
+      );
     }
     if (file.size > MAX_PHOTO_BYTES) {
       return Promise.reject(new Error(`"${file.name}" exceeds the 10 MB photo limit.`));
@@ -233,7 +202,7 @@ export class ReportService {
     const sRef = storageRef(this.fb.storage, storagePath);
 
     return new Promise<ReportPhoto>((resolve, reject) => {
-      // Pass raw File directly so no compression, resizing, or EXIF stripping occurs
+      // Pass raw File directly so original bytes and metadata remain untouched
       const task = uploadBytesResumable(sRef, file, { contentType: file.type });
 
       task.on(
@@ -265,20 +234,97 @@ export class ReportService {
     });
   }
 
-  async getPhotoDownloadUrl(storagePath: string): Promise<string> {
-    return getDownloadURL(storageRef(this.fb.storage, storagePath));
-  }
-
-  async getPhotoBytes(storagePath: string): Promise<ArrayBuffer> {
-    return getBytes(storageRef(this.fb.storage, storagePath));
-  }
-
-  async deletePhoto(reportId: string, photo: ReportPhoto): Promise<void> {
+  async deletePhoto(reportId: string, photo: ReportPhoto, nextCount?: number): Promise<void> {
     try {
       await deleteObject(storageRef(this.fb.storage, photo.storagePath));
     } catch {
-      // Ignore if already removed in Storage
+      // Ignore if already removed
     }
     await deleteDoc(doc(this.fb.db, 'reports', reportId, 'photos', photo.photoId));
+    if (typeof nextCount === 'number') {
+      await this.updateReport(reportId, { photoCount: Math.max(0, nextCount) });
+    }
+  }
+
+  // --- Attendance Sheet Photo (Required, always Page 2) ---
+
+  uploadAttendanceSheet(
+    unitId: string,
+    reportId: string,
+    userId: string,
+    file: File,
+    previous?: AttendanceSheetPhoto | null,
+    onProgress?: (pct: number) => void,
+  ): Promise<AttendanceSheetPhoto> {
+    const validMime = ['image/jpeg', 'image/jpg', 'image/png'].includes(file.type.toLowerCase());
+    if (!validMime) {
+      return Promise.reject(
+        new Error(`Unsupported file type "${file.type}". Upload a JPG or PNG attendance sheet photo.`),
+      );
+    }
+    if (file.size > MAX_PHOTO_BYTES) {
+      return Promise.reject(new Error(`"${file.name}" exceeds the 10 MB limit.`));
+    }
+
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const storagePath = `units/${unitId}/reports/${reportId}/attendance/${Date.now()}_${safeName}`;
+    const sRef = storageRef(this.fb.storage, storagePath);
+
+    return new Promise<AttendanceSheetPhoto>((resolve, reject) => {
+      const task = uploadBytesResumable(sRef, file, { contentType: file.type });
+
+      task.on(
+        'state_changed',
+        (snapshot) => {
+          if (onProgress && snapshot.totalBytes > 0) {
+            onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100));
+          }
+        },
+        (err) => reject(err),
+        async () => {
+          try {
+            if (previous?.storagePath) {
+              try {
+                await deleteObject(storageRef(this.fb.storage, previous.storagePath));
+              } catch {
+                // Ignore cleanup error
+              }
+            }
+            const sheet: AttendanceSheetPhoto = {
+              storagePath,
+              fileName: file.name,
+              contentType: file.type,
+              sizeBytes: file.size,
+              uploadedBy: userId,
+              uploadedAt: new Date().toISOString(),
+            };
+            await this.updateReport(reportId, { attendanceSheet: sheet });
+            resolve(sheet);
+          } catch (e) {
+            reject(e);
+          }
+        },
+      );
+    });
+  }
+
+  async removeAttendanceSheet(
+    reportId: string,
+    sheet: AttendanceSheetPhoto,
+  ): Promise<void> {
+    try {
+      await deleteObject(storageRef(this.fb.storage, sheet.storagePath));
+    } catch {
+      // Ignore if already removed
+    }
+    await this.updateReport(reportId, { attendanceSheet: null });
+  }
+
+  async getStorageDownloadUrl(storagePath: string): Promise<string> {
+    return getDownloadURL(storageRef(this.fb.storage, storagePath));
+  }
+
+  async getStorageBytes(storagePath: string): Promise<ArrayBuffer> {
+    return getBytes(storageRef(this.fb.storage, storagePath));
   }
 }

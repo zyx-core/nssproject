@@ -2,12 +2,12 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { HttpError, verifyBearerToken } from './_lib/firebase-admin';
 import { callFreeTierLlm, consumeAiQuota, sanitizeReportContext } from './_lib/ai-client';
 
-const SYSTEM_PROMPT = `You draft NSS (National Service Scheme) college activity report descriptions.
+const SYSTEM_PROMPT = `You rephrase and expand NSS (National Service Scheme) activity hints into formal "Highlights of program" paragraphs.
 Rules:
-1. Base the draft strictly on the provided activity title, date, place, duration, participant count, notes, and outcomes.
+1. Base the text strictly on the provided date, duration, program, volunteersParticipated, place, and hints.
 2. Write 2-3 clear, formal paragraphs suitable for a college NSS report.
-3. NEVER fabricate names, statistics, guests, or outcomes not present in the input.
-4. If key details are missing, note briefly at the end what the volunteer should fill in.`;
+3. NEVER invent names, numbers, guests, locations, or events not present in the input.
+4. If key details are missing, do not guess them.`;
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (req.method !== 'POST') {
@@ -18,20 +18,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   try {
     const caller = await verifyBearerToken(req.headers.authorization);
-    if (caller.role === 'pending' || (!caller.unitId && caller.role !== 'admin')) {
-      throw new HttpError(403, 'Account must be assigned to an NSS unit before using AI drafting.');
+    if (caller.role === 'pending' || !caller.unitId) {
+      throw new HttpError(403, 'Account must be activated in an NSS unit before using AI drafting.');
     }
 
     const body = (req.body || {}) as { report?: unknown };
     const safeReport = sanitizeReportContext(body.report);
-    if (!safeReport.title && !safeReport.notes && !safeReport.outcomes) {
-      throw new HttpError(400, 'Provide at least an activity title, notes, or outcomes to generate a draft.');
+    if (!safeReport.program && !safeReport.hints) {
+      throw new HttpError(400, 'Provide at least a program name or activity hints to expand.');
     }
 
     const quota = await consumeAiQuota(caller.uid);
 
     const userPrompt = [
-      'Draft an editable NSS activity summary from these details:',
+      'Rephrase and expand these activity details into formal "Highlights of program" paragraphs:',
       JSON.stringify(safeReport, null, 2),
     ].join('\n');
 

@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'po' | 'volunteer' | 'pending';
+export type UserRole = 'admin' | 'volunteer' | 'pending';
 
 export type ReportStatus = 'Draft' | 'Submitted' | 'Approved' | 'Returned';
 
@@ -20,42 +20,7 @@ export interface NssUser {
   active: boolean;
   createdAt: string;
   updatedAt?: string;
-}
-
-export interface Student {
-  studentId: string;
-  rollNo: string;
-  name: string;
-  class: string;
-  batch: string;
-  active: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ActivityReport {
-  reportId: string;
-  unitId: string;
-  createdBy: string;
-  createdByName?: string;
-  activityDate: string; // YYYY-MM-DD
-  title: string;
-  place: string;
-  participants: number;
-  presentCount?: number;
-  absentCount?: number;
-  hours: number;
-  notes: string;
-  summary: string;
-  outcomes: string;
-  status: ReportStatus;
-  reviewComment?: string;
-  templateId?: string;
-  generatedDocPath?: string;
-  createdAt: string;
-  updatedAt: string;
-  submittedAt?: string;
-  approvedAt?: string;
+  lastActiveAt?: string;
 }
 
 export interface ReportPhoto {
@@ -68,13 +33,40 @@ export interface ReportPhoto {
   uploadedAt: string;
 }
 
-export interface AttendanceRecord {
-  studentId: string;
-  rollNo: string;
-  name: string;
-  class: string;
-  batch: string;
-  present: boolean | null; // null = unmarked
+export interface AttendanceSheetPhoto {
+  storagePath: string;
+  fileName: string;
+  contentType?: string;
+  sizeBytes?: number;
+  uploadedBy: string;
+  uploadedAt: string;
+}
+
+export interface ActivityReport {
+  reportId: string;
+  unitId: string;
+  createdBy: string;
+  createdByName?: string;
+  activityDate: string; // YYYY-MM-DD
+  duration: string; // Free text e.g. "2 hrs" or "9:00 AM to 11:00 AM"
+  title: string; // Program
+  place: string;
+  participants: number; // No. of Volunteers Participated
+  notes: string; // Hints
+  summary: string; // Highlights of program (Editable)
+  attendanceSheet?: AttendanceSheetPhoto | null;
+  photoCount?: number;
+  status: ReportStatus;
+  reviewComment?: string;
+  templateId?: string;
+  generatedDocPath?: string;
+  createdAt: string;
+  updatedAt: string;
+  submittedAt?: string;
+  approvedAt?: string;
+  // Legacy compatibility fields (read-only fallback for existing data)
+  hours?: number | string;
+  outcomes?: string;
 }
 
 export interface ReportTemplate {

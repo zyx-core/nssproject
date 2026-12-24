@@ -22,35 +22,32 @@ import { FirebaseService } from '../firebase.service';
 import { ReportTemplate, TemplateType } from '../models/nss.models';
 
 export const SUPPORTED_PLACEHOLDERS = [
-  'title',
-  'activityDate',
+  'date',
+  'duration',
+  'program',
+  'volunteersParticipated',
   'place',
-  'participants',
-  'hours',
-  'summary',
-  'outcomes',
+  'highlightsOfProgram',
   'photos',
-  'presentCount',
-  'absentCount',
-  'attendance',
+  'attendanceSheetPhoto',
 ] as const;
 
-export const RECOMMENDED_REPORT_PLACEHOLDERS = [
-  'title',
-  'activityDate',
+export const REQUIRED_REPORT_PLACEHOLDERS = [
+  'date',
+  'duration',
+  'program',
+  'volunteersParticipated',
   'place',
-  'participants',
-  'hours',
-  'summary',
-  'outcomes',
+  'highlightsOfProgram',
   'photos',
+  'attendanceSheetPhoto',
 ] as const;
 
 export interface TemplateValidationResult {
   valid: boolean;
   foundPlaceholders: string[];
   unknownPlaceholders: string[];
-  missingRecommended: string[];
+  missingRequired: string[];
   errors: string[];
 }
 
@@ -74,14 +71,14 @@ export class TemplateService {
     return all.find((t) => t.type === 'report' && t.active) || null;
   }
 
-  async validateDocxFile(file: File): Promise<TemplateValidationResult> {
+  async validateDocxFile(file: File, type: TemplateType = 'report'): Promise<TemplateValidationResult> {
     const errors: string[] = [];
     if (!file.name.toLowerCase().endsWith('.docx')) {
       return {
         valid: false,
         foundPlaceholders: [],
         unknownPlaceholders: [],
-        missingRecommended: [...RECOMMENDED_REPORT_PLACEHOLDERS],
+        missingRequired: type === 'report' ? [...REQUIRED_REPORT_PLACEHOLDERS] : [],
         errors: ['Only .docx files are supported.'],
       };
     }
@@ -97,17 +94,16 @@ export class TemplateService {
           valid: false,
           foundPlaceholders: [],
           unknownPlaceholders: [],
-          missingRecommended: [...RECOMMENDED_REPORT_PLACEHOLDERS],
+          missingRequired: type === 'report' ? [...REQUIRED_REPORT_PLACEHOLDERS] : [],
           errors: ['Invalid DOCX archive: missing word/document.xml.'],
         };
       }
 
       const foundSet = new Set<string>();
-      const tagRegex = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
+      const tagRegex = /\{\{\s*[#/]?\s*([a-zA-Z0-9_]+)\s*\}\}/g;
 
       for (const path of xmlFiles) {
         const xml = await zip.file(path)!.async('string');
-        // Strip XML tags inside runs so split Word runs like {{</w:t><w:t>title}} still match
         const plainText = xml.replace(/<[^>]+>/g, '');
         let match: RegExpExecArray | null;
         while ((match = tagRegex.exec(plainText)) !== null) {
@@ -116,22 +112,41 @@ export class TemplateService {
       }
 
       const foundPlaceholders = Array.from(foundSet);
-      const supportedSet = new Set<string>(SUPPORTED_PLACEHOLDERS);
+      const supportedSet = new Set<string>([
+        ...SUPPORTED_PLACEHOLDERS,
+        'photoRows',
+        'left',
+        'right',
+      ]);
       const unknownPlaceholders = foundPlaceholders.filter((p) => !supportedSet.has(p));
-      const missingRecommended = RECOMMENDED_REPORT_PLACEHOLDERS.filter((p) => !foundSet.has(p));
+
+      // Treat photoRows as satisfying the `photos` requirement
+      const effectiveFound = new Set(foundSet);
+      if (effectiveFound.has('photoRows')) {
+        effectiveFound.add('photos');
+      }
+
+      const missingRequired =
+        type === 'report'
+          ? REQUIRED_REPORT_PLACEHOLDERS.filter((p) => !effectiveFound.has(p))
+          : [];
 
       if (unknownPlaceholders.length > 0) {
-        errors.push(`Unknown placeholders: ${unknownPlaceholders.map((p) => `{{${p}}}`).join(', ')}`);
+        errors.push(
+          `Unknown placeholders: ${unknownPlaceholders.map((p) => `{{${p}}}`).join(', ')}`,
+        );
       }
-      if (foundPlaceholders.length === 0) {
-        errors.push('No placeholders found in template. Add tags such as {{title}}, {{activityDate}}, {{summary}}.');
+      if (type === 'report' && missingRequired.length > 0) {
+        errors.push(
+          `Missing required placeholders: ${missingRequired.map((p) => `{{${p}}}`).join(', ')}`,
+        );
       }
 
       return {
         valid: errors.length === 0,
-        foundPlaceholders,
+        foundPlaceholders: REQUIRED_REPORT_PLACEHOLDERS.filter((p) => effectiveFound.has(p)),
         unknownPlaceholders,
-        missingRecommended,
+        missingRequired,
         errors,
       };
     } catch {
@@ -139,7 +154,7 @@ export class TemplateService {
         valid: false,
         foundPlaceholders: [],
         unknownPlaceholders: [],
-        missingRecommended: [...RECOMMENDED_REPORT_PLACEHOLDERS],
+        missingRequired: type === 'report' ? [...REQUIRED_REPORT_PLACEHOLDERS] : [],
         errors: ['Could not read DOCX file. Ensure it is a valid Word document.'],
       };
     }
@@ -176,7 +191,7 @@ export class TemplateService {
 
     await setDoc(templateRef, record);
 
-    if (setActive) {
+    if (setActive && type === 'report') {
       await this.setActiveTemplate(unitId, templateRef.id, type);
       record.active = true;
     }

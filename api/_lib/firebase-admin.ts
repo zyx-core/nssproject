@@ -5,7 +5,7 @@ import { Firestore, getFirestore } from 'firebase-admin/firestore';
 export interface AuthContext {
   uid: string;
   email?: string;
-  role: 'admin' | 'po' | 'volunteer' | 'pending';
+  role: 'admin' | 'volunteer' | 'pending';
   unitId: string | null;
 }
 
@@ -50,7 +50,9 @@ export async function verifyBearerToken(authHeader?: string): Promise<AuthContex
   }
 
   const decoded = await getAdminAuth().verifyIdToken(token);
-  const role = (decoded['role'] as AuthContext['role']) || 'pending';
+  const rawRole = decoded['role'] as string | undefined;
+  const role: AuthContext['role'] =
+    rawRole === 'admin' || rawRole === 'volunteer' ? rawRole : 'pending';
   const unitId = (decoded['unitId'] as string | undefined) ?? null;
 
   return {

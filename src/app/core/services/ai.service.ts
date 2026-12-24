@@ -10,20 +10,20 @@ export class AiService {
   private readonly auth = inject(AuthService);
 
   private sanitizeReportForAi(report: Partial<ActivityReport>) {
-    // Strictly omit student names, attendance lists, photos, and user info
     return {
-      title: report.title || '',
-      activityDate: report.activityDate || '',
+      date: report.activityDate || '',
+      duration: report.duration || '',
+      program: report.title || '',
+      volunteersParticipated: report.participants ?? 0,
       place: report.place || '',
-      hours: report.hours ?? 0,
-      participants: report.participants ?? 0,
-      notes: report.notes || '',
-      summary: report.summary || '',
-      outcomes: report.outcomes || '',
+      hints: report.notes || '',
+      highlightsOfProgram: report.summary || '',
     };
   }
 
-  async generateDraft(report: Partial<ActivityReport>): Promise<{ draft: string; quota: AiQuota }> {
+  async rephraseAndExpand(
+    report: Partial<ActivityReport>,
+  ): Promise<{ draft: string; quota: AiQuota }> {
     const token = await this.auth.getIdToken();
     const headers = new HttpHeaders({ Authorization: `Bearer ${token}` });
     return firstValueFrom(

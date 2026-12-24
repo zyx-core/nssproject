@@ -5,6 +5,7 @@ import {
   BorderStyle,
   Document,
   Packer,
+  PageBreak,
   Paragraph,
   Table,
   TableCell,
@@ -59,7 +60,6 @@ const doc = new Document({
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
-            // Row 1: Date | {{activityDate}} | Duration | {{hours}} | No of volunteers Participated: {{participants}}
             new TableRow({
               children: [
                 new TableCell({
@@ -74,7 +74,7 @@ const doc = new Document({
                   borders: cellBorders,
                   margins: cellMargins,
                   verticalAlign: VerticalAlign.CENTER,
-                  children: [textPara('{{activityDate}}', { align: AlignmentType.CENTER })],
+                  children: [textPara('{{date}}', { align: AlignmentType.CENTER })],
                 }),
                 new TableCell({
                   width: { size: 17, type: WidthType.PERCENTAGE },
@@ -88,7 +88,7 @@ const doc = new Document({
                   borders: cellBorders,
                   margins: cellMargins,
                   verticalAlign: VerticalAlign.CENTER,
-                  children: [textPara('{{hours}}', { align: AlignmentType.CENTER })],
+                  children: [textPara('{{duration}}', { align: AlignmentType.CENTER })],
                 }),
                 new TableCell({
                   width: { size: 28, type: WidthType.PERCENTAGE },
@@ -96,14 +96,13 @@ const doc = new Document({
                   margins: cellMargins,
                   verticalAlign: VerticalAlign.CENTER,
                   children: [
-                    textPara('No of volunteers Participated: {{participants}}', {
+                    textPara('No of volunteers Participated: {{volunteersParticipated}}', {
                       align: AlignmentType.CENTER,
                     }),
                   ],
                 }),
               ],
             }),
-            // Row 2: Program | {{title}}
             new TableRow({
               children: [
                 new TableCell({
@@ -119,11 +118,29 @@ const doc = new Document({
                   borders: cellBorders,
                   margins: cellMargins,
                   verticalAlign: VerticalAlign.CENTER,
-                  children: [textPara('{{title}}')],
+                  children: [textPara('{{program}}')],
                 }),
               ],
             }),
-            // Row 3: Highlights of program | {{summary}}
+            new TableRow({
+              children: [
+                new TableCell({
+                  width: { size: 22, type: WidthType.PERCENTAGE },
+                  borders: cellBorders,
+                  margins: cellMargins,
+                  verticalAlign: VerticalAlign.CENTER,
+                  children: [textPara('Place', { align: AlignmentType.CENTER })],
+                }),
+                new TableCell({
+                  columnSpan: 4,
+                  width: { size: 78, type: WidthType.PERCENTAGE },
+                  borders: cellBorders,
+                  margins: cellMargins,
+                  verticalAlign: VerticalAlign.CENTER,
+                  children: [textPara('{{place}}')],
+                }),
+              ],
+            }),
             new TableRow({
               children: [
                 new TableCell({
@@ -138,14 +155,13 @@ const doc = new Document({
                   width: { size: 78, type: WidthType.PERCENTAGE },
                   borders: cellBorders,
                   margins: { top: 180, bottom: 180, left: 180, right: 180 },
-                  children: [textPara('{{summary}}')],
+                  children: [textPara('{{highlightsOfProgram}}')],
                 }),
               ],
             }),
           ],
         }),
         new Paragraph({ spacing: { before: 160, after: 80 } }),
-        // 2x2 Photo Grid Table
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
@@ -197,19 +213,23 @@ const doc = new Document({
             }),
           ],
         }),
+        // Page 2: Always-attached Signed Attendance Sheet
+        new Paragraph({ children: [new PageBreak()] }),
         new Paragraph({
-          spacing: { before: 240, after: 100 },
+          alignment: AlignmentType.CENTER,
+          spacing: { after: 160 },
           children: [
             new TextRun({
-              text: 'Attendance Details (Present: {{presentCount}} | Absent: {{absentCount}})',
+              text: 'SIGNED ATTENDANCE SHEET',
               bold: true,
               font: FONT,
-              size: 22,
+              size: 26,
             }),
           ],
         }),
         new Paragraph({
-          children: [new TextRun({ text: '{{attendance}}', font: FONT, size: 20 })],
+          alignment: AlignmentType.CENTER,
+          children: [new TextRun({ text: '{{attendanceSheetPhoto}}', font: FONT, size: 22 })],
         }),
       ],
     },

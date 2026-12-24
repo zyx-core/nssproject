@@ -4,7 +4,7 @@ import { callFreeTierLlm, consumeAiQuota, sanitizeReportContext } from './_lib/a
 
 const SYSTEM_PROMPT = `You are an assistant for an NSS (National Service Scheme) activity report app.
 Rules:
-1. Use ONLY the provided open report fields (title, activityDate, place, hours, participants, notes, summary, outcomes).
+1. Use ONLY the provided open report fields (date, duration, program, volunteersParticipated, place, hints, highlightsOfProgram).
 2. NEVER invent student names, numbers, events, dates, or outcomes.
 3. Clearly identify missing or incomplete information in the open report.
 4. Keep suggestions concise, formal, and suitable for a college NSS report.`;
@@ -18,8 +18,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   try {
     const caller = await verifyBearerToken(req.headers.authorization);
-    if (caller.role === 'pending' || (!caller.unitId && caller.role !== 'admin')) {
-      throw new HttpError(403, 'Account must be assigned to an NSS unit before using AI assistance.');
+    if (caller.role === 'pending' || !caller.unitId) {
+      throw new HttpError(403, 'Account must be activated in an NSS unit before using AI assistance.');
     }
 
     const body = (req.body || {}) as { message?: string; report?: unknown };
@@ -32,7 +32,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const quota = await consumeAiQuota(caller.uid);
 
     const userPrompt = [
-      'Open Report Context (sanitized, no student/photo PII):',
+      'Open Report Context (sanitized, no personal data or photos):',
       JSON.stringify(safeReport, null, 2),
       '',
       `Volunteer Question: ${message}`,

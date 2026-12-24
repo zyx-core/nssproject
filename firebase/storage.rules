@@ -6,43 +6,52 @@ service firebase.storage {
       return request.auth != null;
     }
 
-    function isUnitMember(unitId) {
-      return isSignedIn() && request.auth.token.unitId == unitId;
+    function isActiveUnitMember(unitId) {
+      return isSignedIn()
+        && request.auth.token.unitId == unitId
+        && request.auth.token.role in ['admin', 'volunteer'];
     }
 
-    function isPO() {
-      return isSignedIn() && request.auth.token.role == 'po';
-    }
-
-    function isAdmin() {
-      return isSignedIn() && request.auth.token.role == 'admin';
+    function isUnitAdmin(unitId) {
+      return isSignedIn()
+        && request.auth.token.unitId == unitId
+        && request.auth.token.role == 'admin';
     }
 
     // Original activity photos: JPG, JPEG, PNG up to 10 MB
     match /units/{unitId}/reports/{reportId}/photos/{fileName} {
-      allow read: if isAdmin() || isUnitMember(unitId);
-      allow create, update: if isUnitMember(unitId)
+      allow read: if isActiveUnitMember(unitId);
+      allow create, update: if isActiveUnitMember(unitId)
         && request.resource.size <= 10 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|jpg|png)');
-      allow delete: if isAdmin() || isUnitMember(unitId);
+      allow delete: if isActiveUnitMember(unitId);
+    }
+
+    // Required signed attendance sheet photo (Page 2): JPG, JPEG, PNG up to 10 MB
+    match /units/{unitId}/reports/{reportId}/attendance/{fileName} {
+      allow read: if isActiveUnitMember(unitId);
+      allow create, update: if isActiveUnitMember(unitId)
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png)');
+      allow delete: if isActiveUnitMember(unitId);
     }
 
     // Generated DOCX reports (cached per report)
     match /units/{unitId}/reports/{reportId}/generated/{fileName} {
-      allow read: if isAdmin() || isUnitMember(unitId);
-      allow create, update: if isUnitMember(unitId)
+      allow read: if isActiveUnitMember(unitId);
+      allow create, update: if isActiveUnitMember(unitId)
         && request.resource.size <= 25 * 1024 * 1024
         && request.resource.contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-      allow delete: if isAdmin() || isPO() || isUnitMember(unitId);
+      allow delete: if isActiveUnitMember(unitId);
     }
 
-    // Unit DOCX templates (PO only for writes)
+    // Unit DOCX templates (Unit Admin only for writes)
     match /units/{unitId}/templates/{templateId}/{fileName} {
-      allow read: if isAdmin() || isUnitMember(unitId);
-      allow create, update: if (isAdmin() || (isPO() && isUnitMember(unitId)))
+      allow read: if isActiveUnitMember(unitId);
+      allow create, update: if isUnitAdmin(unitId)
         && request.resource.size <= 10 * 1024 * 1024
         && request.resource.contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-      allow delete: if isAdmin() || (isPO() && isUnitMember(unitId));
+      allow delete: if isUnitAdmin(unitId);
     }
   }
 }

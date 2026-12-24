@@ -4,8 +4,10 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 
 const email = process.argv[2];
+const unitId = process.argv[3] || null;
+
 if (!email) {
-  console.error('Usage: node scripts/set-admin.mjs <user-email>');
+  console.error('Usage: node scripts/set-admin.mjs <user-email> [unitId]');
   process.exit(1);
 }
 
@@ -39,18 +41,18 @@ const auth = getAuth();
 const db = getFirestore();
 
 const user = await auth.getUserByEmail(email);
-await auth.setCustomUserClaims(user.uid, { role: 'admin', unitId: null });
+await auth.setCustomUserClaims(user.uid, { role: 'admin', unitId });
 await db.collection('users').doc(user.uid).set(
   {
     userId: user.uid,
     email: user.email || email,
     name: user.displayName || email.split('@')[0],
     role: 'admin',
-    unitId: null,
+    unitId,
     active: true,
     updatedAt: new Date().toISOString(),
   },
   { merge: true },
 );
 
-console.log(`Granted admin role to ${email} (uid: ${user.uid})`);
+console.log(`Granted admin role to ${email} (uid: ${user.uid}, unitId: ${unitId})`);

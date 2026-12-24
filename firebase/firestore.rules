@@ -14,75 +14,67 @@ service cloud.firestore {
       return request.auth.token.unitId;
     }
 
-    function isAdmin() {
-      return isSignedIn() && userRole() == 'admin';
+    function isAdmin(unitId) {
+      return isSignedIn() && userRole() == 'admin' && userUnitId() == unitId;
     }
 
-    function isPO() {
-      return isSignedIn() && userRole() == 'po';
+    function isActiveUnitMember(unitId) {
+      return isSignedIn()
+        && userUnitId() == unitId
+        && userRole() in ['admin', 'volunteer'];
     }
 
-    function isUnitMember(unitId) {
-      return isSignedIn() && userUnitId() == unitId;
-    }
-
-    // Units collection & unit-scoped students
+    // Units collection: readable for Sign Up unit selector; writes managed server-side
     match /units/{unitId} {
-      allow read: if isAdmin() || isUnitMember(unitId);
-      allow create, update, delete: if isAdmin();
-
-      match /students/{studentId} {
-        allow read: if isAdmin() || isUnitMember(unitId);
-        allow create, update, delete: if isAdmin() || (isPO() && isUnitMember(unitId));
-      }
+      allow read: if true;
+      allow create, update, delete: if false;
     }
 
-    // Users collection (roles & unitId are managed via server-side custom claims)
+    // Users collection: roles & unitId managed via server-side custom claims (/api/users/role)
     match /users/{userId} {
       allow read: if isSignedIn() && (
         request.auth.uid == userId ||
-        isAdmin() ||
-        (isPO() && resource.data.unitId == userUnitId())
+        isAdmin(resource.data.unitId)
       );
       allow create: if isSignedIn() && request.auth.uid == userId
         && request.resource.data.role == 'pending'
-        && !('unitId' in request.resource.data && request.resource.data.unitId != null);
-      allow update: if isAdmin() || (
-        isSignedIn() && request.auth.uid == userId
+        && request.resource.data.active == false;
+      allow update: if isSignedIn() && request.auth.uid == userId
         && request.resource.data.role == resource.data.role
         && request.resource.data.unitId == resource.data.unitId
-      );
-      allow delete: if isAdmin();
+        && request.resource.data.active == resource.data.active;
+      allow delete: if false;
     }
 
-    // Reports & subcollections (photos, attendance)
+    // Reports & photos subcollection (attendance sheet photo stored on report doc + Storage)
     match /reports/{reportId} {
-      allow read: if isAdmin() || (isSignedIn() && resource.data.unitId == userUnitId());
+      allow read: if isActiveUnitMember(resource.data.unitId);
 
-      allow create: if isSignedIn()
-        && request.resource.data.unitId == userUnitId()
+      allow create: if isActiveUnitMember(request.resource.data.unitId)
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.status == 'Draft';
 
       allow update: if (
-        isPO() && resource.data.unitId == userUnitId()
+        isAdmin(resource.data.unitId)
         && request.resource.data.unitId == resource.data.unitId
+        && request.resource.data.status in ['Approved', 'Returned', 'Draft', 'Submitted']
+        && (request.resource.data.status != 'Returned'
+          || (request.resource.data.reviewComment is string && request.resource.data.reviewComment.size() > 0))
       ) || (
-        isSignedIn()
-        && resource.data.unitId == userUnitId()
+        isActiveUnitMember(resource.data.unitId)
         && resource.data.createdBy == request.auth.uid
         && resource.data.status in ['Draft', 'Returned']
         && request.resource.data.status in ['Draft', 'Submitted']
         && request.resource.data.unitId == resource.data.unitId
         && request.resource.data.createdBy == resource.data.createdBy
+        && (request.resource.data.status != 'Submitted'
+          || (request.resource.data.attendanceSheet != null
+            && request.resource.data.attendanceSheet.storagePath is string))
       );
 
-      allow delete: if (isPO() && resource.data.unitId == userUnitId()) || (
-        isSignedIn()
-        && resource.data.unitId == userUnitId()
+      allow delete: if isActiveUnitMember(resource.data.unitId)
         && resource.data.createdBy == request.auth.uid
-        && resource.data.status == 'Draft'
-      );
+        && resource.data.status == 'Draft';
 
       function parentReport() {
         return get(/databases/$(database)/documents/reports/$(reportId)).data;
@@ -90,30 +82,24 @@ service cloud.firestore {
 
       function canEditParentReport() {
         let report = parentReport();
-        return isSignedIn() && report.unitId == userUnitId() && (
-          isPO() || (report.createdBy == request.auth.uid && report.status in ['Draft', 'Returned'])
-        );
+        return isActiveUnitMember(report.unitId)
+          && report.createdBy == request.auth.uid
+          && report.status in ['Draft', 'Returned'];
       }
 
       match /photos/{photoId} {
-        allow read: if isAdmin() || (isSignedIn() && parentReport().unitId == userUnitId());
-        allow create, update, delete: if canEditParentReport();
-      }
-
-      match /attendance/{studentId} {
-        allow read: if isAdmin() || (isSignedIn() && parentReport().unitId == userUnitId());
+        allow read: if isActiveUnitMember(parentReport().unitId);
         allow create, update, delete: if canEditParentReport();
       }
     }
 
-    // Templates collection
+    // Templates collection (unit-scoped; Admin writes only)
     match /templates/{templateId} {
-      allow read: if isAdmin() || (isSignedIn() && resource.data.unitId == userUnitId());
-      allow create: if isAdmin() || (isPO() && request.resource.data.unitId == userUnitId());
-      allow update: if isAdmin() || (
-        isPO() && resource.data.unitId == userUnitId() && request.resource.data.unitId == resource.data.unitId
-      );
-      allow delete: if isAdmin() || (isPO() && resource.data.unitId == userUnitId());
+      allow read: if isActiveUnitMember(resource.data.unitId);
+      allow create: if isAdmin(request.resource.data.unitId);
+      allow update: if isAdmin(resource.data.unitId)
+        && request.resource.data.unitId == resource.data.unitId;
+      allow delete: if isAdmin(resource.data.unitId);
     }
 
     // Server-managed AI usage tracking

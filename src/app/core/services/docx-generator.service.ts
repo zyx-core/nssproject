@@ -3,9 +3,15 @@ import { ref as storageRef, uploadBytes } from 'firebase/storage';
 import { MimeType, TemplateHandler } from 'easy-template-x';
 import JSZip from 'jszip';
 import { FirebaseService } from '../firebase.service';
-import { ActivityReport, AttendanceRecord, ReportPhoto } from '../models/nss.models';
+import { ActivityReport } from '../models/nss.models';
 import { ReportService } from './report.service';
 import { TemplateService } from './template.service';
+
+export interface ExportOptions {
+  includeHighlights: boolean;
+  includePhotos: boolean;
+  includeMetadata: boolean;
+}
 
 @Injectable({ providedIn: 'root' })
 export class DocxGeneratorService {
@@ -14,24 +20,38 @@ export class DocxGeneratorService {
   private readonly templateService = inject(TemplateService);
 
   formatDateDDMMYYYY(isoDate: string): string {
-    const parts = isoDate.split('-');
+    const parts = (isoDate || '').split('-');
     if (parts.length !== 3) return isoDate;
     return `${parts[2]}/${parts[1]}/${parts[0]}`;
   }
 
   buildReportFileName(report: ActivityReport): string {
-    const safeTitle = (report.title || 'report')
-      .trim()
-      .replace(/[^a-zA-Z0-9_-]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .slice(0, 50) || 'report';
+    const safeTitle =
+      (report.title || 'report')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 50) || 'report';
     return `${report.activityDate}_${safeTitle}_${report.reportId}.docx`;
   }
 
-  async generateReportBlob(report: ActivityReport): Promise<Blob> {
-    const [photos, attendance, activeTemplate] = await Promise.all([
-      this.reportService.listPhotos(report.reportId),
-      this.reportService.listAttendance(report.reportId),
+  private detectMimeType(contentType?: string, fileName?: string): MimeType {
+    const isPng =
+      contentType?.toLowerCase().includes('png') ||
+      fileName?.toLowerCase().endsWith('.png');
+    return isPng ? MimeType.Png : MimeType.Jpeg;
+  }
+
+  async generateReportBlob(
+    report: ActivityReport,
+    options: ExportOptions = {
+      includeHighlights: true,
+      includePhotos: true,
+      includeMetadata: true,
+    },
+  ): Promise<Blob> {
+    const [photos, activeTemplate] = await Promise.all([
+      options.includePhotos ? this.reportService.listPhotos(report.reportId) : Promise.resolve([]),
       this.templateService.getActiveReportTemplate(report.unitId),
     ]);
 
@@ -39,21 +59,13 @@ export class DocxGeneratorService {
       activeTemplate?.storagePath,
     );
 
-    const presentRecords = attendance.filter((a) => a.present === true);
-    const absentRecords = attendance.filter((a) => a.present === false);
-    const presentCount = presentRecords.length;
-    const absentCount = absentRecords.length;
-
     const imageEntries = await Promise.all(
       photos.map(async (photo) => {
-        const bytes = await this.reportService.getPhotoBytes(photo.storagePath);
-        const isPng =
-          photo.contentType?.toLowerCase().includes('png') ||
-          photo.fileName.toLowerCase().endsWith('.png');
+        const bytes = await this.reportService.getStorageBytes(photo.storagePath);
         return {
           _type: 'image' as const,
           source: new Uint8Array(bytes),
-          format: isPng ? MimeType.Png : MimeType.Jpeg,
+          format: this.detectMimeType(photo.contentType, photo.fileName),
           width: 240,
           height: 170,
           altText: photo.fileName,
@@ -61,7 +73,7 @@ export class DocxGeneratorService {
       }),
     );
 
-    // Pair photos into 2-column rows for a 2x2 grid in DOCX tables
+    // Pair photos into 2-column rows for a 2x2 grid
     const photoRows: Array<{ left: unknown; right: unknown }> = [];
     for (let i = 0; i < imageEntries.length; i += 2) {
       photoRows.push({
@@ -70,21 +82,24 @@ export class DocxGeneratorService {
       });
     }
 
-    const attendanceText =
-      attendance.length === 0
-        ? 'No attendance records.'
-        : attendance
-            .map(
-              (a, idx) =>
-                `${idx + 1}. ${a.rollNo} - ${a.name} (${a.class || '-'}) : ${
-                  a.present === true ? 'Present' : a.present === false ? 'Absent' : 'Unmarked'
-                }`,
-            )
-            .join('\n');
-
-    const highlights = [report.summary, report.outcomes ? `\nOutcomes:\n${report.outcomes}` : '']
-      .filter(Boolean)
-      .join('\n');
+    // Attendance sheet photo is ALWAYS included as Page 2
+    let attendanceSheetPhoto: unknown = 'No attendance sheet photo attached.';
+    if (report.attendanceSheet?.storagePath) {
+      const sheetBytes = await this.reportService.getStorageBytes(
+        report.attendanceSheet.storagePath,
+      );
+      attendanceSheetPhoto = {
+        _type: 'image' as const,
+        source: new Uint8Array(sheetBytes),
+        format: this.detectMimeType(
+          report.attendanceSheet.contentType,
+          report.attendanceSheet.fileName,
+        ),
+        width: 480,
+        height: 620,
+        altText: report.attendanceSheet.fileName,
+      };
+    }
 
     const handler = new TemplateHandler({
       delimiters: {
@@ -96,18 +111,15 @@ export class DocxGeneratorService {
     });
 
     const data: Record<string, unknown> = {
-      title: report.title,
-      activityDate: this.formatDateDDMMYYYY(report.activityDate),
-      place: report.place || '-',
-      participants: presentCount || report.participants || 0,
-      hours: `${report.hours} hrs`,
-      summary: highlights || report.summary || '-',
-      outcomes: report.outcomes || '-',
-      presentCount,
-      absentCount,
-      attendance: attendanceText,
+      date: options.includeMetadata ? this.formatDateDDMMYYYY(report.activityDate) : '-',
+      duration: options.includeMetadata ? report.duration || '-' : '-',
+      program: options.includeMetadata ? report.title || '-' : '-',
+      volunteersParticipated: options.includeMetadata ? report.participants || 0 : '-',
+      place: options.includeMetadata ? report.place || '-' : '-',
+      highlightsOfProgram: options.includeHighlights ? report.summary || '-' : '-',
       photos: imageEntries.map((img, i) => ({ index: i + 1, image: img })),
       photoRows,
+      attendanceSheetPhoto,
     };
 
     const output = await handler.process(templateBuffer, data as never);
@@ -129,29 +141,29 @@ export class DocxGeneratorService {
         });
         await this.reportService.updateReport(report.reportId, { generatedDocPath: storagePath });
       } catch {
-        // Non-blocking: user already received the generated DOCX
+        // Non-blocking
       }
     }
   }
 
-  async downloadDateRangeZip(
+  async downloadFilteredZip(
     reports: ActivityReport[],
     fromDate: string,
     toDate: string,
+    options?: ExportOptions,
   ): Promise<void> {
     const zip = new JSZip();
 
     for (const report of reports) {
-      if (report.activityDate < fromDate || report.activityDate > toDate) {
-        continue;
-      }
-      const blob = await this.generateReportBlob(report);
-      const fileName = this.buildReportFileName(report);
-      zip.file(fileName, blob);
+      if (fromDate && report.activityDate < fromDate) continue;
+      if (toDate && report.activityDate > toDate) continue;
+      const blob = await this.generateReportBlob(report, options);
+      zip.file(this.buildReportFileName(report), blob);
     }
 
     const zipBlob = await zip.generateAsync({ type: 'blob' });
-    this.triggerBrowserDownload(zipBlob, `NSS_Reports_${fromDate}_to_${toDate}.zip`);
+    const rangeLabel = fromDate && toDate ? `${fromDate}_to_${toDate}` : 'all';
+    this.triggerBrowserDownload(zipBlob, `NSS_Reports_${rangeLabel}.zip`);
   }
 
   private triggerBrowserDownload(blob: Blob, fileName: string): void {

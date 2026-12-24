@@ -2,16 +2,15 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
-import {
-  ActivityReport,
-  AiQuota,
-  AttendanceRecord,
-  ReportPhoto,
-} from '../../core/models/nss.models';
+import { ActivityReport, AiQuota, ReportPhoto } from '../../core/models/nss.models';
 import { AiService } from '../../core/services/ai.service';
 import { DocxGeneratorService } from '../../core/services/docx-generator.service';
 import { MAX_PHOTOS_PER_REPORT, ReportService } from '../../core/services/report.service';
-import { StudentService } from '../../core/services/student.service';
+import {
+  ErrorBannerComponent,
+  LoadingStateComponent,
+} from '../../shared/components/state-feedback.component';
+import { StatusBadgeComponent } from '../../shared/components/status-badge.component';
 
 interface PendingUpload {
   id: string;
@@ -23,323 +22,578 @@ interface PendingUpload {
 @Component({
   selector: 'app-report-editor',
   standalone: true,
-  imports: [FormsModule, RouterLink],
+  imports: [
+    FormsModule,
+    RouterLink,
+    StatusBadgeComponent,
+    LoadingStateComponent,
+    ErrorBannerComponent,
+  ],
   template: `
-    <div class="container">
+    <div class="min-h-screen flex flex-col pb-24">
       @if (loading()) {
-        <div class="card"><p class="muted">Loading report...</p></div>
+        <div class="w-full max-w-3xl mx-auto px-page-margin md:px-gutter-lg py-gutter-md">
+          <app-loading-state message="Loading activity report..." />
+        </div>
       } @else if (!report()) {
-        <div class="card">
-          <p class="alert alert-error">Report not found or you do not have access.</p>
-          <a routerLink="/reports" class="btn btn-secondary">Back to Reports</a>
+        <div class="w-full max-w-3xl mx-auto px-page-margin md:px-gutter-lg py-gutter-md flex flex-col gap-gutter-md">
+          <app-error-banner [message]="error() || 'Report not found or you do not have access.'" />
+          <a
+            routerLink="/reports"
+            class="self-start inline-flex items-center gap-1.5 px-gutter-md py-2 rounded border border-outline-variant bg-surface text-on-surface hover:bg-surface-container font-label text-label-lg"
+          >
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+            <span>Back to Reports</span>
+          </a>
         </div>
       } @else {
-        <!-- Top Header -->
-        <div class="card no-print">
-          <div class="space-between">
-            <div>
-              <div class="row">
-                <h2 style="margin: 0;">{{ report()!.title || 'Activity Report' }}</h2>
-                <span class="badge" [class]="'badge-' + report()!.status.toLowerCase()">
-                  {{ report()!.status }}
-                </span>
-              </div>
-              <p class="muted" style="margin: 4px 0 0;">
-                Date: {{ report()!.activityDate }} • Participants: {{ presentCount() }}
-              </p>
+        <!-- Main Form Content -->
+        <main class="flex-1 w-full max-w-3xl mx-auto px-page-margin md:px-gutter-lg py-gutter-md flex flex-col gap-gutter-md no-print">
+          <!-- Report Context Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm min-w-0">
+              <a
+                routerLink="/reports"
+                class="inline-flex items-center gap-1 font-label text-label-md text-primary hover:underline"
+              >
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+                <span>Reports</span>
+              </a>
+              <span class="text-outline">/</span>
+              <app-status-badge [status]="report()!.status" [compact]="true" />
             </div>
-            <div class="row">
-              <button class="btn btn-secondary btn-sm" type="button" (click)="downloadDocx()" [disabled]="generatingDocx()">
-                {{ generatingDocx() ? 'Generating...' : 'Download DOCX' }}
+
+            <div class="flex items-center gap-gutter-xs">
+              <button
+                type="button"
+                (click)="downloadDocx()"
+                [disabled]="generatingDocx()"
+                class="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-outline-variant bg-surface text-on-surface hover:bg-surface-container font-label text-label-md cursor-pointer disabled:opacity-50"
+              >
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">download</span>
+                <span>{{ generatingDocx() ? 'Generating...' : '.docx' }}</span>
               </button>
-              <button class="btn btn-secondary btn-sm" type="button" (click)="printReport()">
-                Print / Save PDF
-              </button>
-              <button class="btn btn-secondary btn-sm" type="button" (click)="showAiDrawer.set(!showAiDrawer())">
-                AI Assistant
+              <button
+                type="button"
+                (click)="printReport()"
+                class="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-outline-variant bg-surface text-on-surface hover:bg-surface-container font-label text-label-md cursor-pointer"
+              >
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">print</span>
+                <span>Print PDF</span>
               </button>
             </div>
           </div>
 
-          @if (report()!.status === 'Returned' && report()!.reviewComment) {
-            <div class="alert alert-error" style="margin-top: 12px; margin-bottom: 0;">
-              <strong>Returned by Program Officer:</strong> {{ report()!.reviewComment }}
+          <app-error-banner [message]="error()" />
+
+          @if (message()) {
+            <div role="status" class="rounded-md bg-emerald-container border border-emerald/40 px-gutter-md py-3 flex items-center gap-2">
+              <span class="material-symbols-outlined text-emerald text-[18px]" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-md text-on-emerald-container">{{ message() }}</span>
             </div>
           }
 
-          <div class="row" style="margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px;">
-            <button class="btn btn-sm" [class.btn-secondary]="activeTab() !== 'details'" type="button" (click)="activeTab.set('details')">
-              1. Details
-            </button>
-            <button class="btn btn-sm" [class.btn-secondary]="activeTab() !== 'attendance'" type="button" (click)="activeTab.set('attendance')">
-              2. Attendance ({{ presentCount() }}/{{ attendance().length }})
-            </button>
-            <button class="btn btn-sm" [class.btn-secondary]="activeTab() !== 'photos'" type="button" (click)="activeTab.set('photos')">
-              3. Photos ({{ photos().length }}/{{ maxPhotos }})
-            </button>
-          </div>
-        </div>
-
-        @if (message()) {
-          <div class="alert alert-success no-print">{{ message() }}</div>
-        }
-        @if (error()) {
-          <div class="alert alert-error no-print">{{ error() }}</div>
-        }
-
-        <!-- Tab 1: Details -->
-        @if (activeTab() === 'details') {
-          <div class="card no-print">
-            <div class="grid-2">
-              <div>
-                <label>Activity Date</label>
-                <input type="date" [(ngModel)]="formDate" [disabled]="!canEdit()" />
-              </div>
-              <div>
-                <label>Duration (hours)</label>
-                <input type="number" min="0.5" step="0.5" [(ngModel)]="formHours" [disabled]="!canEdit()" />
-              </div>
-              <div>
-                <label>Program Title</label>
-                <input [(ngModel)]="formTitle" [disabled]="!canEdit()" placeholder="e.g. NSS Day" />
-              </div>
-              <div>
-                <label>Place / Venue</label>
-                <input [(ngModel)]="formPlace" [disabled]="!canEdit()" placeholder="e.g. College Auditorium" />
+          @if (report()!.status === 'Returned' && report()!.reviewComment) {
+            <div role="alert" class="rounded-md bg-error-container border border-error/30 px-gutter-md py-3 flex items-start gap-2">
+              <span class="material-symbols-outlined text-error text-[18px] shrink-0 mt-0.5" aria-hidden="true">assignment_return</span>
+              <div class="font-body text-body-sm text-on-error-container">
+                <strong>Returned by Admin:</strong> {{ report()!.reviewComment }}
               </div>
             </div>
+          }
 
-            <div style="margin-top: 12px;">
-              <label>Volunteer Notes (used for AI drafting, optional)</label>
-              <textarea rows="3" [(ngModel)]="formNotes" [disabled]="!canEdit()" placeholder="Key points, speakers, activities..."></textarea>
-            </div>
+          <!-- Activity Details Card -->
+          <section class="bg-surface border border-outline-variant rounded-md p-gutter-md md:p-gutter-lg flex flex-col gap-gutter-md">
+            <header class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">event_note</span>
+              <h2 class="font-title text-title-lg text-on-surface">Activity Details</h2>
+            </header>
 
-            <div style="margin-top: 12px;">
-              <div class="space-between" style="margin-bottom: 4px;">
-                <label style="margin: 0;">Activity Summary / Highlights</label>
-                @if (canEdit()) {
-                  <button class="btn btn-secondary btn-sm" type="button" (click)="generateAiDraft()" [disabled]="aiLoading()">
-                    {{ aiLoading() ? 'Drafting...' : 'Draft with AI' }}
-                  </button>
-                }
-              </div>
-              <textarea rows="5" [(ngModel)]="formSummary" [disabled]="!canEdit()" placeholder="Detailed description of the activity..."></textarea>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+              <label class="flex flex-col gap-1.5">
+                <span class="font-label text-label-md text-on-surface inline-flex items-center gap-1">
+                  <span class="material-symbols-outlined text-outline text-[15px]" aria-hidden="true">calendar_today</span>
+                  Date
+                </span>
+                <input
+                  type="date"
+                  [(ngModel)]="formDate"
+                  [disabled]="!canEdit()"
+                  class="w-full rounded border border-outline-variant bg-surface px-3 py-2 font-mono text-mono-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-container/60"
+                />
+              </label>
+
+              <label class="flex flex-col gap-1.5">
+                <span class="font-label text-label-md text-on-surface inline-flex items-center gap-1">
+                  <span class="material-symbols-outlined text-outline text-[15px]" aria-hidden="true">schedule</span>
+                  Duration
+                </span>
+                <input
+                  type="text"
+                  [(ngModel)]="formDuration"
+                  [disabled]="!canEdit()"
+                  placeholder="e.g. 2 hrs or 9:00 AM to 11:00 AM"
+                  class="w-full rounded border border-outline-variant bg-surface px-3 py-2 text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-container/60"
+                />
+              </label>
+
+              <label class="flex flex-col gap-1.5 sm:col-span-2">
+                <span class="font-label text-label-md text-on-surface inline-flex items-center gap-1">
+                  <span class="material-symbols-outlined text-outline text-[15px]" aria-hidden="true">title</span>
+                  Program
+                </span>
+                <input
+                  type="text"
+                  [(ngModel)]="formTitle"
+                  [disabled]="!canEdit()"
+                  placeholder="Enter program name"
+                  class="w-full rounded border border-outline-variant bg-surface px-3 py-2 text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-container/60"
+                />
+              </label>
+
+              <label class="flex flex-col gap-1.5">
+                <span class="font-label text-label-md text-on-surface inline-flex items-center gap-1">
+                  <span class="material-symbols-outlined text-outline text-[15px]" aria-hidden="true">groups</span>
+                  No. of Volunteers Participated
+                </span>
+                <input
+                  type="number"
+                  [(ngModel)]="formParticipants"
+                  [disabled]="!canEdit()"
+                  min="1"
+                  class="w-full rounded border border-outline-variant bg-surface px-3 py-2 text-body-md text-on-surface tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-container/60"
+                />
+              </label>
+
+              <label class="flex flex-col gap-1.5">
+                <span class="font-label text-label-md text-on-surface inline-flex items-center gap-1">
+                  <span class="material-symbols-outlined text-outline text-[15px]" aria-hidden="true">location_on</span>
+                  Place
+                </span>
+                <input
+                  type="text"
+                  [(ngModel)]="formPlace"
+                  [disabled]="!canEdit()"
+                  placeholder="Venue, City"
+                  class="w-full rounded border border-outline-variant bg-surface px-3 py-2 text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-container/60"
+                />
+              </label>
             </div>
+          </section>
+
+          <!-- Section 1: Hints & AI Expansion (No @[location] instruction banner) -->
+          <section class="bg-surface border border-outline-variant rounded-md p-gutter-md md:p-gutter-lg flex flex-col gap-gutter-md">
+            <header class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">edit_note</span>
+              <h2 class="font-title text-title-lg text-on-surface">1. Hints &amp; AI Expansion</h2>
+            </header>
+
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Activity Notes &amp; Hints</span>
+              <textarea
+                rows="3"
+                [(ngModel)]="formNotes"
+                [disabled]="!canEdit()"
+                placeholder="Enter key activity notes and hints..."
+                class="w-full rounded border border-outline-variant bg-surface px-3 py-2.5 text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-container/60"
+              ></textarea>
+            </label>
+
+            @if (canEdit()) {
+              <button
+                type="button"
+                (click)="rephraseAndExpand()"
+                [disabled]="aiLoading()"
+                class="w-full sm:w-auto self-start inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-primary-container border border-primary text-primary hover:bg-info-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change ease-state-change cursor-pointer disabled:opacity-50"
+              >
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">auto_awesome</span>
+                <span class="font-label text-label-lg">
+                  {{ aiLoading() ? 'Expanding...' : 'Rephrase & Expand with AI' }}
+                </span>
+              </button>
+            }
 
             @if (aiDraftPreview()) {
-              <div class="alert alert-info" style="margin-top: 10px;">
-                <strong>AI Suggested Draft:</strong>
-                <p style="white-space: pre-wrap; margin: 6px 0;">{{ aiDraftPreview() }}</p>
-                <div class="row">
-                  <button class="btn btn-sm" type="button" (click)="acceptAiDraft()">Apply to Summary</button>
-                  <button class="btn btn-secondary btn-sm" type="button" (click)="aiDraftPreview.set('')">Dismiss</button>
+              <div class="rounded-md bg-primary-container/40 border border-primary/40 p-gutter-md flex flex-col gap-gutter-sm">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-title text-title-sm text-on-primary-container">AI Suggested Highlights</span>
+                  @if (aiQuota()) {
+                    <span class="font-mono text-mono-sm text-on-surface-variant">
+                      {{ aiQuota()!.remaining }}/{{ aiQuota()!.limit }} left today
+                    </span>
+                  }
+                </div>
+                <p class="font-body text-body-md text-on-surface whitespace-pre-wrap">{{ aiDraftPreview() }}</p>
+                <div class="flex items-center gap-gutter-sm">
+                  <button
+                    type="button"
+                    (click)="acceptAiDraft()"
+                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md cursor-pointer"
+                  >
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">check</span>
+                    <span>Accept &amp; Apply</span>
+                  </button>
+                  <button
+                    type="button"
+                    (click)="aiDraftPreview.set('')"
+                    class="px-3 py-1.5 rounded border border-outline-variant bg-surface text-on-surface hover:bg-surface-container font-label text-label-md cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
                 </div>
               </div>
             }
 
-            <div style="margin-top: 12px;">
-              <label>Outcomes & Impact</label>
-              <textarea rows="3" [(ngModel)]="formOutcomes" [disabled]="!canEdit()" placeholder="Results and community/campus impact..."></textarea>
-            </div>
-
-            @if (canEdit()) {
-              <div class="row" style="margin-top: 16px;">
-                <button class="btn" type="button" (click)="saveDetails()" [disabled]="saving()">
-                  {{ saving() ? 'Saving...' : 'Save Draft' }}
-                </button>
-                <button class="btn btn-success" type="button" (click)="submitForApproval()" [disabled]="saving()">
-                  Submit for Approval
-                </button>
-                @if (report()!.status === 'Draft') {
-                  <button class="btn btn-danger btn-sm" type="button" (click)="deleteDraft()" [disabled]="saving()">
-                    Delete Draft
-                  </button>
-                }
+            <div class="rounded-md bg-surface-container/60 border border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span class="font-title text-title-sm text-on-surface">Highlights of program (Editable)</span>
               </div>
-            }
-          </div>
-        }
+              <textarea
+                rows="6"
+                [(ngModel)]="formSummary"
+                [disabled]="!canEdit()"
+                placeholder="Write or refine the formal highlights of the program..."
+                class="w-full rounded border border-outline-variant bg-surface px-3 py-2 text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-container/60"
+              ></textarea>
+            </div>
+          </section>
 
-        <!-- Tab 2: Attendance -->
-        @if (activeTab() === 'attendance') {
-          <div class="card no-print">
-            <div class="space-between" style="margin-bottom: 12px;">
-              <div class="row">
-                <span class="badge badge-approved">Present: {{ presentCount() }}</span>
-                <span class="badge badge-returned">Absent: {{ absentCount() }}</span>
-                <span class="badge badge-draft">Unmarked: {{ unmarkedCount() }}</span>
+          <!-- Section 2: Activity Photos (Up to 10, original unchanged, no GPS OK badge) -->
+          <section class="bg-surface border border-outline-variant rounded-md p-gutter-md md:p-gutter-lg flex flex-col gap-gutter-md">
+            <header class="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">photo_library</span>
+                <h2 class="font-title text-title-lg text-on-surface">
+                  2. Activity Photos ({{ photos().length }}/{{ maxPhotos }})
+                </h2>
               </div>
-              @if (canEdit()) {
-                <button class="btn btn-secondary btn-sm" type="button" (click)="markAllPresent()">
-                  Mark All Present
-                </button>
-              }
-            </div>
-
-            <div class="grid-2" style="margin-bottom: 12px;">
-              <input [ngModel]="attSearch()" (ngModelChange)="attSearch.set($event)" placeholder="Search student name or roll no..." />
-              <select [ngModel]="attClassFilter()" (ngModelChange)="attClassFilter.set($event)">
-                <option value="">All Classes</option>
-                @for (c of attClasses(); track c) {
-                  <option [value]="c">{{ c }}</option>
-                }
-              </select>
-            </div>
-
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Roll No</th>
-                    <th>Name</th>
-                    <th>Class</th>
-                    <th>Attendance</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (row of filteredAttendance(); track row.studentId) {
-                    <tr>
-                      <td><strong>{{ row.rollNo }}</strong></td>
-                      <td>{{ row.name }}</td>
-                      <td>{{ row.class || '-' }}</td>
-                      <td class="row">
-                        <button
-                          type="button"
-                          class="btn btn-sm"
-                          [class.btn-success]="row.present === true"
-                          [class.btn-secondary]="row.present !== true"
-                          [disabled]="!canEdit()"
-                          (click)="setAttendance(row, true)"
-                        >
-                          Present
-                        </button>
-                        <button
-                          type="button"
-                          class="btn btn-sm"
-                          [class.btn-danger]="row.present === false"
-                          [class.btn-secondary]="row.present !== false"
-                          [disabled]="!canEdit()"
-                          (click)="setAttendance(row, false)"
-                        >
-                          Absent
-                        </button>
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          </div>
-        }
-
-        <!-- Tab 3: Photos -->
-        @if (activeTab() === 'photos') {
-          <div class="card no-print">
-            <h3 style="margin-top: 0;">Activity Photographs (Original Files & EXIF Preserved)</h3>
-            <p class="muted">
-              Maximum {{ maxPhotos }} photos (JPG, JPEG, PNG, up to 10 MB each). Original files are uploaded untouched.
-            </p>
-
-            @if (canEdit() && photos().length < maxPhotos) {
-              <input type="file" accept="image/jpeg,image/jpg,image/png" multiple (change)="onPhotosSelected($event)" />
-            }
+              <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-container text-on-emerald-container font-label text-label-sm">
+                <span class="material-symbols-outlined text-[14px]" aria-hidden="true">verified</span>
+                <span>Original JPG/PNG files preserved</span>
+              </span>
+            </header>
 
             @for (u of pendingUploads(); track u.id) {
-              <div class="alert alert-info" style="margin-top: 10px;">
-                <div class="space-between">
-                  <span>{{ u.file.name }} ({{ u.progress }}%)</span>
+              <div class="rounded border border-outline-variant bg-surface-container/50 p-3 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="font-body text-body-sm text-on-surface truncate">{{ u.file.name }} ({{ u.progress }}%)</p>
                   @if (u.error) {
-                    <button class="btn btn-sm" type="button" (click)="retryUpload(u)">Retry</button>
+                    <p class="font-body text-body-sm text-error">{{ u.error }}</p>
                   }
                 </div>
                 @if (u.error) {
-                  <div style="color: var(--danger); margin-top: 4px;">{{ u.error }}</div>
+                  <button
+                    type="button"
+                    (click)="retryUpload(u)"
+                    class="px-2.5 py-1 rounded bg-primary text-on-primary font-label text-label-sm cursor-pointer shrink-0"
+                  >
+                    Retry
+                  </button>
                 }
               </div>
             }
 
-            <div class="grid-2" style="margin-top: 14px;">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm">
               @for (p of photos(); track p.photoId) {
-                <div class="card" style="margin: 0; padding: 10px;">
+                <div class="relative group rounded border border-outline-variant overflow-hidden bg-surface-container aspect-[4/3]">
                   @if (photoUrls()[p.photoId]) {
-                    <img [src]="photoUrls()[p.photoId]" [alt]="p.fileName" style="width: 100%; height: 180px; object-fit: cover; border-radius: 6px;" />
+                    <img [src]="photoUrls()[p.photoId]" [alt]="p.fileName" class="w-full h-full object-cover" />
+                  } @else {
+                    <div class="w-full h-full flex items-center justify-center text-outline font-body text-body-sm">
+                      Loading...
+                    </div>
                   }
-                  <div class="space-between" style="margin-top: 8px;">
-                    <span class="muted" style="font-size: 0.8rem; word-break: break-all;">{{ p.fileName }}</span>
-                    @if (canEdit()) {
-                      <button class="btn btn-danger btn-sm" type="button" (click)="removePhoto(p)">Remove</button>
-                    }
-                  </div>
+                  @if (canEdit()) {
+                    <button
+                      type="button"
+                      (click)="removePhoto(p)"
+                      aria-label="Remove photo"
+                      class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-on-surface/80 text-surface flex items-center justify-center hover:bg-error cursor-pointer"
+                    >
+                      <span class="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
+                    </button>
+                  }
                 </div>
               }
-            </div>
-          </div>
-        }
 
-        <!-- Program Officer Review Controls -->
-        @if (auth.isPO() && report()!.status === 'Submitted') {
-          <div class="card no-print">
-            <h3 style="margin-top: 0;">Program Officer Review</h3>
-            <label>Review Comment (required if returning)</label>
-            <textarea rows="2" [(ngModel)]="reviewComment" placeholder="Add feedback or approval note..."></textarea>
-            <div class="row" style="margin-top: 10px;">
-              <button class="btn btn-success" type="button" (click)="review('Approved')" [disabled]="saving()">Approve Report</button>
-              <button class="btn btn-danger" type="button" (click)="review('Returned')" [disabled]="saving()">Return for Corrections</button>
-            </div>
-          </div>
-        }
-
-        <!-- AI Chatbot Drawer -->
-        @if (showAiDrawer()) {
-          <div class="card no-print" style="border-color: var(--primary);">
-            <div class="space-between">
-              <h3 style="margin: 0;">AI Report Assistant</h3>
-              @if (aiQuota()) {
-                <span class="muted">Remaining today: {{ aiQuota()!.remaining }}/{{ aiQuota()!.limit }}</span>
+              @if (canEdit() && photos().length < maxPhotos) {
+                <label class="aspect-[4/3] rounded border-2 border-dashed border-outline-variant bg-surface-container/50 hover:border-primary hover:bg-primary-container flex flex-col items-center justify-center gap-1 text-primary transition-colors duration-state-change ease-state-change cursor-pointer">
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/jpg,image/png"
+                    multiple
+                    class="hidden"
+                    (change)="onPhotosSelected($event)"
+                  />
+                  <span class="material-symbols-outlined text-[22px]" aria-hidden="true">add_a_photo</span>
+                  <span class="font-label text-label-md">+ Add Photo</span>
+                </label>
               }
             </div>
-            <p class="muted" style="margin-top: 4px;">
-              Uses only the open report fields. Student names, attendance, and photos are never sent to AI.
+          </section>
+
+          <!-- Section 3: Attendance Sheet Photo (Required · Page 2) -->
+          <section class="bg-surface border border-outline-variant rounded-md p-gutter-md md:p-gutter-lg flex flex-col gap-gutter-md">
+            <header class="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">fact_check</span>
+                <h2 class="font-title text-title-lg text-on-surface">3. Attendance Sheet Photo</h2>
+              </div>
+              <span
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-label text-label-sm"
+                [class]="report()!.attendanceSheet ? 'bg-emerald-container text-on-emerald-container' : 'bg-amber-banner text-on-amber-banner'"
+              >
+                <span class="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  {{ report()!.attendanceSheet ? 'check_circle' : 'warning' }}
+                </span>
+                <span>{{ report()!.attendanceSheet ? 'Required · Page 2 Attached' : 'Required · Missing' }}</span>
+              </span>
+            </header>
+
+            <p class="font-body text-body-sm text-on-surface-variant">
+              Required before submission. Upload a clear JPG or PNG photo of the signed physical NSS attendance sheet—it is always attached as Page 2.
             </p>
-            <div class="row">
-              <input [(ngModel)]="chatQuestion" placeholder="Ask to improve grammar, suggest headings, or check missing details..." />
-              <button class="btn" type="button" (click)="askAiChat()" [disabled]="aiLoading()">Ask</button>
+
+            @if (sheetUploadProgress() !== null) {
+              <div class="rounded border border-outline-variant bg-surface-container/50 p-3 font-body text-body-sm text-on-surface">
+                Uploading attendance sheet... {{ sheetUploadProgress() }}%
+              </div>
+            }
+
+            @if (report()!.attendanceSheet) {
+              <div class="rounded-md border border-outline-variant bg-surface-container/40 p-3 flex items-center justify-between gap-gutter-sm">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-16 h-20 rounded border border-outline-variant overflow-hidden bg-surface shrink-0">
+                    @if (attendanceSheetUrl()) {
+                      <img [src]="attendanceSheetUrl()" alt="Signed NSS attendance sheet photo" class="w-full h-full object-cover" />
+                    }
+                  </div>
+                  <div class="min-w-0 flex flex-col gap-0.5">
+                    <span class="font-title text-title-sm text-on-surface truncate">
+                      {{ report()!.attendanceSheet!.fileName }}
+                    </span>
+                    <span class="font-mono text-mono-sm text-on-surface-variant">
+                      {{ formatBytes(report()!.attendanceSheet!.sizeBytes) }} · Original photo
+                    </span>
+                    <span class="inline-flex items-center gap-1 font-label text-label-sm text-on-emerald-container mt-0.5">
+                      <span class="material-symbols-outlined text-[14px]" aria-hidden="true">verified</span>
+                      Always attached as Page 2
+                    </span>
+                  </div>
+                </div>
+
+                @if (canEdit()) {
+                  <button
+                    type="button"
+                    (click)="removeAttendanceSheet()"
+                    aria-label="Remove attendance sheet photo"
+                    class="w-8 h-8 rounded border border-outline-variant bg-surface text-on-surface-variant hover:bg-surface-container hover:text-error flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+                  </button>
+                }
+              </div>
+            }
+
+            @if (canEdit()) {
+              <label class="w-full rounded-md border-2 border-dashed border-outline-variant hover:border-primary hover:bg-primary-container/30 px-gutter-md py-4 flex flex-col items-center justify-center gap-1.5 text-on-surface-variant hover:text-primary transition-colors duration-state-change ease-state-change cursor-pointer">
+                <input
+                  type="file"
+                  accept="image/jpeg,image/jpg,image/png"
+                  class="hidden"
+                  (change)="onAttendanceSheetSelected($event)"
+                />
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">upload_file</span>
+                <span class="font-label text-label-lg">
+                  {{ report()!.attendanceSheet ? 'Replace Attendance Sheet Photo' : '+ Add Required Attendance Sheet Photo' }}
+                </span>
+                <span class="font-body text-body-sm text-outline">
+                  JPG or PNG · Always attached as Page 2
+                </span>
+              </label>
+            }
+          </section>
+        </main>
+
+        <!-- Floating AI Chatbot Trigger -->
+        <button
+          type="button"
+          (click)="showAiDrawer.set(true)"
+          aria-label="Open Report AI Assistant"
+          class="no-print fixed bottom-20 right-4 md:right-8 z-40 w-12 h-12 rounded-full bg-primary text-on-primary border border-primary-hover hover:bg-primary-hover shadow-md flex items-center justify-center transition-colors duration-state-change ease-state-change cursor-pointer"
+        >
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">smart_toy</span>
+        </button>
+
+        <!-- Sticky Bottom Action Bar -->
+        @if (canEdit()) {
+          <footer class="no-print fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-outline-variant">
+            <div class="max-w-3xl mx-auto px-page-margin md:px-gutter-lg py-3 flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-xs">
+                <a
+                  routerLink="/reports"
+                  class="px-3 py-2 rounded text-on-surface-variant hover:bg-surface-container font-label text-label-lg"
+                >
+                  Cancel
+                </a>
+                @if (report()!.status === 'Draft') {
+                  <button
+                    type="button"
+                    (click)="deleteDraft()"
+                    [disabled]="saving()"
+                    class="px-3 py-2 rounded text-error hover:bg-error-container font-label text-label-md cursor-pointer"
+                  >
+                    Delete
+                  </button>
+                }
+              </div>
+
+              <div class="flex items-center gap-gutter-sm">
+                <button
+                  type="button"
+                  (click)="saveDetails()"
+                  [disabled]="saving()"
+                  class="px-3.5 py-2 rounded bg-surface border border-outline-variant text-on-surface hover:bg-surface-container font-label text-label-lg cursor-pointer disabled:opacity-50"
+                >
+                  {{ saving() ? 'Saving...' : 'Save Draft' }}
+                </button>
+
+                <button
+                  type="button"
+                  (click)="submitForApproval()"
+                  [disabled]="saving() || !report()!.attendanceSheet"
+                  [title]="!report()!.attendanceSheet ? 'Attach the signed attendance sheet photo (Page 2) before submitting' : ''"
+                  class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Submit Report
+                </button>
+              </div>
             </div>
-            @if (chatReply()) {
-              <div class="alert alert-info" style="margin-top: 10px; white-space: pre-wrap;">{{ chatReply() }}</div>
+          </footer>
+        }
+
+        <!-- AI Chatbot Modal Drawer -->
+        @if (showAiDrawer()) {
+          <div class="no-print fixed inset-0 z-50 bg-on-surface/50 flex items-end md:items-center justify-center p-0 md:p-page-margin">
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="ai-chat-title"
+              class="bg-surface border border-outline-variant rounded-t-md md:rounded-md w-full max-w-md overflow-hidden shadow-lg"
+            >
+              <header class="px-gutter-md py-3 border-b border-outline-variant flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">auto_awesome</span>
+                  <h2 id="ai-chat-title" class="font-title text-title-md text-on-surface">Report AI Assistant</h2>
+                </div>
+                <button
+                  type="button"
+                  (click)="showAiDrawer.set(false)"
+                  aria-label="Close assistant"
+                  class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-variant hover:bg-surface-container cursor-pointer"
+                >
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+                </button>
+              </header>
+
+              <div class="p-gutter-md flex flex-col gap-gutter-md">
+                <div class="flex items-center justify-between gap-2">
+                  <p class="font-body text-body-sm text-on-surface-variant">
+                    Uses only the open report fields. Changes apply only when accepted.
+                  </p>
+                  @if (aiQuota()) {
+                    <span class="font-mono text-mono-sm text-outline shrink-0">
+                      {{ aiQuota()!.remaining }}/{{ aiQuota()!.limit }}
+                    </span>
+                  }
+                </div>
+
+                @if (chatReply()) {
+                  <div class="rounded bg-surface-container p-3 flex flex-col gap-2 max-h-60 overflow-y-auto">
+                    <span class="font-label text-label-sm text-primary">AI Suggestion</span>
+                    <p class="font-body text-body-sm text-on-surface whitespace-pre-wrap">{{ chatReply() }}</p>
+                    @if (canEdit()) {
+                      <button
+                        type="button"
+                        (click)="applyChatToHighlights()"
+                        class="self-start inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md cursor-pointer"
+                      >
+                        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">check</span>
+                        <span>Accept Suggestion</span>
+                      </button>
+                    }
+                  </div>
+                }
+
+                <div class="flex items-center gap-2">
+                  <input
+                    type="text"
+                    [(ngModel)]="chatQuestion"
+                    (keyup.enter)="askAiChat()"
+                    placeholder="Ask about this report..."
+                    class="flex-1 rounded border border-outline-variant bg-surface px-3 py-2 text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    (click)="askAiChat()"
+                    [disabled]="aiLoading()"
+                    aria-label="Send message"
+                    class="inline-flex items-center justify-center w-9 h-9 rounded bg-primary text-on-primary hover:bg-primary-hover cursor-pointer disabled:opacity-50"
+                  >
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">send</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
+        }
+
+        <!-- Print-Only 2-Page Report Sheet (Page 1: Report, Page 2: Attendance Sheet) -->
+        <div class="hidden print:block p-6">
+          <div style="page-break-after: always;">
+            <h1 class="text-center font-bold text-xl mb-4">REPORTS OF CAMPUS ACTIVITIES</h1>
+            <table class="w-full border-collapse border border-black text-sm mb-4">
+              <tbody>
+                <tr>
+                  <th class="border border-black p-2 text-left">Date</th>
+                  <td class="border border-black p-2">{{ docx.formatDateDDMMYYYY(formDate) }}</td>
+                  <th class="border border-black p-2 text-left">Duration</th>
+                  <td class="border border-black p-2">{{ formDuration || '-' }}</td>
+                  <td class="border border-black p-2">No of volunteers Participated: {{ formParticipants }}</td>
+                </tr>
+                <tr>
+                  <th class="border border-black p-2 text-left">Program</th>
+                  <td colspan="4" class="border border-black p-2">{{ formTitle || '-' }}</td>
+                </tr>
+                <tr>
+                  <th class="border border-black p-2 text-left">Place</th>
+                  <td colspan="4" class="border border-black p-2">{{ formPlace || '-' }}</td>
+                </tr>
+                <tr>
+                  <th class="border border-black p-2 text-left align-top">Highlights of program</th>
+                  <td colspan="4" class="border border-black p-2 whitespace-pre-wrap">{{ formSummary || '-' }}</td>
+                </tr>
+              </tbody>
+            </table>
+            @if (photos().length > 0) {
+              <div class="grid grid-cols-2 gap-3 mt-4">
+                @for (p of photos(); track p.photoId) {
+                  @if (photoUrls()[p.photoId]) {
+                    <img [src]="photoUrls()[p.photoId]" [alt]="p.fileName" class="w-full h-48 object-cover border border-black" />
+                  }
+                }
+              </div>
             }
           </div>
-        }
 
-        <!-- Print-Only College Format View (P1) -->
-        <div class="card" style="display: none;" [style.display]="'none'"></div>
-        <div class="print-sheet card" style="margin-top: 16px;">
-          <h2 style="text-align: center; color: var(--primary); margin-top: 0;">REPORTS OF CAMPUS ACTIVITIES</h2>
-          <table>
-            <tbody>
-              <tr><th style="width: 35%;">Date</th><td>{{ docx.formatDateDDMMYYYY(formDate) }}</td></tr>
-              <tr><th>Duration</th><td>{{ formHours }} hrs</td></tr>
-              <tr><th>No. of Volunteers Participated</th><td>{{ presentCount() }}</td></tr>
-              <tr><th>Program</th><td>{{ formTitle }}</td></tr>
-              <tr><th>Place</th><td>{{ formPlace || '-' }}</td></tr>
-            </tbody>
-          </table>
-          <h3>Highlights of Program</h3>
-          <p style="white-space: pre-wrap;">{{ formSummary || '-' }}</p>
-          @if (formOutcomes) {
-            <h3>Outcomes</h3>
-            <p style="white-space: pre-wrap;">{{ formOutcomes }}</p>
-          }
-          @if (photos().length > 0) {
-            <h3>Photographs</h3>
-            <div class="grid-2">
-              @for (p of photos(); track p.photoId) {
-                @if (photoUrls()[p.photoId]) {
-                  <img [src]="photoUrls()[p.photoId]" [alt]="p.fileName" style="width: 100%; max-height: 200px; object-fit: cover;" />
-                }
-              }
-            </div>
-          }
+          <div>
+            <h2 class="font-bold text-base mb-3">Signed Attendance Sheet (Page 2)</h2>
+            @if (attendanceSheetUrl()) {
+              <img [src]="attendanceSheetUrl()" alt="Signed Attendance Sheet" class="w-full max-h-[880px] object-contain border border-black" />
+            } @else {
+              <p>No attendance sheet attached.</p>
+            }
+          </div>
         </div>
       }
     </div>
@@ -351,21 +605,20 @@ export class ReportEditorComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly reportService = inject(ReportService);
-  private readonly studentService = inject(StudentService);
   private readonly aiService = inject(AiService);
 
   readonly maxPhotos = MAX_PHOTOS_PER_REPORT;
   readonly report = signal<ActivityReport | null>(null);
-  readonly attendance = signal<AttendanceRecord[]>([]);
   readonly photos = signal<ReportPhoto[]>([]);
   readonly photoUrls = signal<Record<string, string>>({});
+  readonly attendanceSheetUrl = signal<string>('');
   readonly pendingUploads = signal<PendingUpload[]>([]);
+  readonly sheetUploadProgress = signal<number | null>(null);
 
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly generatingDocx = signal(false);
   readonly aiLoading = signal(false);
-  readonly activeTab = signal<'details' | 'attendance' | 'photos'>('details');
   readonly showAiDrawer = signal(false);
   readonly message = signal('');
   readonly error = signal('');
@@ -375,41 +628,21 @@ export class ReportEditorComponent implements OnInit {
   readonly aiQuota = signal<AiQuota | null>(null);
 
   formDate = '';
-  formHours = 2;
+  formDuration = '';
   formTitle = '';
+  formParticipants = 0;
   formPlace = '';
   formNotes = '';
   formSummary = '';
-  formOutcomes = '';
-  reviewComment = '';
   chatQuestion = '';
-
-  readonly attSearch = signal('');
-  readonly attClassFilter = signal('');
-
-  readonly presentCount = computed(() => this.attendance().filter((a) => a.present === true).length);
-  readonly absentCount = computed(() => this.attendance().filter((a) => a.present === false).length);
-  readonly unmarkedCount = computed(() => this.attendance().filter((a) => a.present === null).length);
-
-  readonly attClasses = computed(() =>
-    Array.from(new Set(this.attendance().map((a) => a.class).filter(Boolean))).sort(),
-  );
-
-  readonly filteredAttendance = computed(() => {
-    const term = this.attSearch().trim().toLowerCase();
-    const cls = this.attClassFilter();
-    return this.attendance().filter((a) => {
-      const okClass = !cls || a.class === cls;
-      const okTerm = !term || a.name.toLowerCase().includes(term) || a.rollNo.toLowerCase().includes(term);
-      return okClass && okTerm;
-    });
-  });
 
   readonly canEdit = computed(() => {
     const r = this.report();
     if (!r) return false;
-    if (this.auth.isPO()) return true;
-    return r.createdBy === this.auth.firebaseUser()?.uid && (r.status === 'Draft' || r.status === 'Returned');
+    return (
+      r.createdBy === this.auth.firebaseUser()?.uid &&
+      (r.status === 'Draft' || r.status === 'Returned')
+    );
   });
 
   async ngOnInit(): Promise<void> {
@@ -424,14 +657,10 @@ export class ReportEditorComponent implements OnInit {
 
     try {
       if (id === 'new') {
-        const students = await this.studentService.listStudents(unitId);
-        const activeStudents = students.filter((s) => s.active);
         const created = await this.reportService.createDraftReport(
           unitId,
           user.uid,
           this.auth.profile()?.name || user.email || 'Volunteer',
-          {},
-          activeStudents,
         );
         await this.router.navigate(['/reports', created.reportId], { replaceUrl: true });
         await this.loadReport(created.reportId);
@@ -446,24 +675,31 @@ export class ReportEditorComponent implements OnInit {
   }
 
   private async loadReport(reportId: string): Promise<void> {
-    const [r, att, ph] = await Promise.all([
+    const [r, ph] = await Promise.all([
       this.reportService.getReport(reportId),
-      this.reportService.listAttendance(reportId),
       this.reportService.listPhotos(reportId),
     ]);
     this.report.set(r);
-    this.attendance.set(att);
     this.photos.set(ph);
 
     if (r) {
       this.formDate = r.activityDate;
-      this.formHours = r.hours;
+      this.formDuration = r.duration;
       this.formTitle = r.title;
+      this.formParticipants = r.participants;
       this.formPlace = r.place;
       this.formNotes = r.notes;
       this.formSummary = r.summary;
-      this.formOutcomes = r.outcomes;
-      this.reviewComment = r.reviewComment || '';
+
+      if (r.attendanceSheet?.storagePath) {
+        try {
+          this.attendanceSheetUrl.set(
+            await this.reportService.getStorageDownloadUrl(r.attendanceSheet.storagePath),
+          );
+        } catch {
+          // Ignore preview error
+        }
+      }
     }
 
     for (const p of ph) {
@@ -473,7 +709,7 @@ export class ReportEditorComponent implements OnInit {
 
   private async loadPhotoUrl(p: ReportPhoto): Promise<void> {
     try {
-      const url = await this.reportService.getPhotoDownloadUrl(p.storagePath);
+      const url = await this.reportService.getStorageDownloadUrl(p.storagePath);
       this.photoUrls.update((curr) => ({ ...curr, [p.photoId]: url }));
     } catch {
       // Ignore individual preview error
@@ -489,15 +725,13 @@ export class ReportEditorComponent implements OnInit {
     try {
       const patch: Partial<ActivityReport> = {
         activityDate: this.formDate,
-        hours: Number(this.formHours) || 0,
+        duration: this.formDuration.trim(),
         title: this.formTitle.trim(),
+        participants: Number(this.formParticipants) || 0,
         place: this.formPlace.trim(),
         notes: this.formNotes,
         summary: this.formSummary,
-        outcomes: this.formOutcomes,
-        participants: this.presentCount(),
-        presentCount: this.presentCount(),
-        absentCount: this.absentCount(),
+        photoCount: this.photos().length,
       };
       await this.reportService.updateReport(r.reportId, patch);
       this.report.set({ ...r, ...patch });
@@ -512,19 +746,20 @@ export class ReportEditorComponent implements OnInit {
   async submitForApproval(): Promise<void> {
     const r = this.report();
     if (!r) return;
-    if (this.unmarkedCount() > 0) {
-      this.error.set(
-        `Cannot submit while ${this.unmarkedCount()} student(s) remain unmarked in Attendance.`,
-      );
-      this.activeTab.set('attendance');
+    if (!r.attendanceSheet) {
+      this.error.set('Please attach the signed attendance sheet photo (Page 2) before submitting.');
+      return;
+    }
+    if (!this.formTitle.trim()) {
+      this.error.set('Please enter a Program title before submitting.');
       return;
     }
     await this.saveDetails();
     this.saving.set(true);
     try {
-      await this.reportService.submitReport(r.reportId, this.presentCount(), this.absentCount());
-      this.report.set({ ...r, status: 'Submitted' });
-      this.message.set('Report submitted for Program Officer review.');
+      await this.reportService.submitReport(r.reportId);
+      this.report.set({ ...this.report()!, status: 'Submitted' });
+      this.message.set('Report submitted for Admin approval.');
     } catch (e: unknown) {
       this.error.set(e instanceof Error ? e.message : 'Submission failed.');
     } finally {
@@ -545,22 +780,6 @@ export class ReportEditorComponent implements OnInit {
     }
   }
 
-  async setAttendance(row: AttendanceRecord, present: boolean): Promise<void> {
-    const r = this.report();
-    if (!r) return;
-    await this.reportService.setAttendanceStatus(r.reportId, row.studentId, present);
-    this.attendance.update((list) =>
-      list.map((item) => (item.studentId === row.studentId ? { ...item, present } : item)),
-    );
-  }
-
-  async markAllPresent(): Promise<void> {
-    const r = this.report();
-    if (!r) return;
-    await this.reportService.markAllPresent(r.reportId, this.attendance());
-    this.attendance.update((list) => list.map((item) => ({ ...item, present: true })));
-  }
-
   async onPhotosSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const files = Array.from(input.files || []);
@@ -571,7 +790,9 @@ export class ReportEditorComponent implements OnInit {
 
     const availableSlots = MAX_PHOTOS_PER_REPORT - this.photos().length;
     if (files.length > availableSlots) {
-      this.error.set(`You can upload at most ${availableSlots} more photo(s) (limit ${MAX_PHOTOS_PER_REPORT}).`);
+      this.error.set(
+        `You can upload at most ${availableSlots} more photo(s) (limit ${MAX_PHOTOS_PER_REPORT}).`,
+      );
     }
 
     for (const file of files.slice(0, availableSlots)) {
@@ -607,6 +828,7 @@ export class ReportEditorComponent implements OnInit {
       );
       this.pendingUploads.update((list) => list.filter((u) => u.id !== item.id));
       this.photos.update((list) => [...list, uploaded]);
+      await this.reportService.updateReport(r.reportId, { photoCount: this.photos().length });
       await this.loadPhotoUrl(uploaded);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Upload failed.';
@@ -619,8 +841,47 @@ export class ReportEditorComponent implements OnInit {
   async removePhoto(photo: ReportPhoto): Promise<void> {
     const r = this.report();
     if (!r) return;
-    await this.reportService.deletePhoto(r.reportId, photo);
-    this.photos.update((list) => list.filter((p) => p.photoId !== photo.photoId));
+    const next = this.photos().filter((p) => p.photoId !== photo.photoId);
+    await this.reportService.deletePhoto(r.reportId, photo, next.length);
+    this.photos.set(next);
+  }
+
+  async onAttendanceSheetSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    const r = this.report();
+    const user = this.auth.firebaseUser();
+    if (!file || !r || !user) return;
+
+    this.error.set('');
+    this.sheetUploadProgress.set(0);
+    try {
+      const sheet = await this.reportService.uploadAttendanceSheet(
+        r.unitId,
+        r.reportId,
+        user.uid,
+        file,
+        r.attendanceSheet,
+        (pct) => this.sheetUploadProgress.set(pct),
+      );
+      this.report.set({ ...r, attendanceSheet: sheet });
+      this.attendanceSheetUrl.set(
+        await this.reportService.getStorageDownloadUrl(sheet.storagePath),
+      );
+    } catch (e: unknown) {
+      this.error.set(e instanceof Error ? e.message : 'Attendance sheet upload failed.');
+    } finally {
+      this.sheetUploadProgress.set(null);
+    }
+  }
+
+  async removeAttendanceSheet(): Promise<void> {
+    const r = this.report();
+    if (!r || !r.attendanceSheet) return;
+    await this.reportService.removeAttendanceSheet(r.reportId, r.attendanceSheet);
+    this.report.set({ ...r, attendanceSheet: null });
+    this.attendanceSheetUrl.set('');
   }
 
   async downloadDocx(): Promise<void> {
@@ -632,12 +893,11 @@ export class ReportEditorComponent implements OnInit {
       await this.docx.downloadSingleReport({
         ...r,
         activityDate: this.formDate,
-        hours: Number(this.formHours) || 0,
+        duration: this.formDuration,
         title: this.formTitle,
         place: this.formPlace,
         summary: this.formSummary,
-        outcomes: this.formOutcomes,
-        participants: this.presentCount(),
+        participants: Number(this.formParticipants) || 0,
       });
     } catch (e: unknown) {
       this.error.set(e instanceof Error ? e.message : 'DOCX generation failed.');
@@ -650,42 +910,23 @@ export class ReportEditorComponent implements OnInit {
     window.print();
   }
 
-  async review(decision: 'Approved' | 'Returned'): Promise<void> {
-    const r = this.report();
-    if (!r) return;
-    if (decision === 'Returned' && !this.reviewComment.trim()) {
-      this.error.set('Please enter a comment explaining the required corrections.');
-      return;
-    }
-    this.saving.set(true);
-    try {
-      await this.reportService.reviewReport(r.reportId, decision, this.reviewComment);
-      this.report.set({ ...r, status: decision, reviewComment: this.reviewComment });
-      this.message.set(`Report ${decision.toLowerCase()}.`);
-    } catch (e: unknown) {
-      this.error.set(e instanceof Error ? e.message : 'Review update failed.');
-    } finally {
-      this.saving.set(false);
-    }
-  }
-
-  async generateAiDraft(): Promise<void> {
+  async rephraseAndExpand(): Promise<void> {
     this.aiLoading.set(true);
     this.error.set('');
     try {
-      const res = await this.aiService.generateDraft({
-        title: this.formTitle,
+      const res = await this.aiService.rephraseAndExpand({
         activityDate: this.formDate,
+        duration: this.formDuration,
+        title: this.formTitle,
+        participants: Number(this.formParticipants) || 0,
         place: this.formPlace,
-        hours: this.formHours,
-        participants: this.presentCount(),
         notes: this.formNotes,
-        outcomes: this.formOutcomes,
+        summary: this.formSummary,
       });
       this.aiDraftPreview.set(res.draft);
       this.aiQuota.set(res.quota);
     } catch (e: unknown) {
-      this.error.set(e instanceof Error ? e.message : 'AI drafting failed.');
+      this.error.set(e instanceof Error ? e.message : 'AI expansion failed.');
     } finally {
       this.aiLoading.set(false);
     }
@@ -702,21 +943,34 @@ export class ReportEditorComponent implements OnInit {
     this.error.set('');
     try {
       const res = await this.aiService.askChatbot(this.chatQuestion, {
-        title: this.formTitle,
         activityDate: this.formDate,
+        duration: this.formDuration,
+        title: this.formTitle,
+        participants: Number(this.formParticipants) || 0,
         place: this.formPlace,
-        hours: this.formHours,
-        participants: this.presentCount(),
         notes: this.formNotes,
         summary: this.formSummary,
-        outcomes: this.formOutcomes,
       });
       this.chatReply.set(res.reply);
       this.aiQuota.set(res.quota);
+      this.chatQuestion = '';
     } catch (e: unknown) {
       this.error.set(e instanceof Error ? e.message : 'AI chatbot failed.');
     } finally {
       this.aiLoading.set(false);
     }
+  }
+
+  applyChatToHighlights(): void {
+    if (this.chatReply()) {
+      this.formSummary = this.chatReply();
+      this.showAiDrawer.set(false);
+    }
+  }
+
+  formatBytes(bytes?: number): string {
+    if (!bytes) return 'Original file';
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 }

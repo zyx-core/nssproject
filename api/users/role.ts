@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { getAdminAuth, getAdminDb, HttpError, verifyBearerToken } from '../_lib/firebase-admin';
 
-const ALLOWED_ROLES = new Set(['admin', 'po', 'volunteer', 'pending']);
+const ALLOWED_ROLES = new Set(['admin', 'volunteer', 'pending']);
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   try {
@@ -10,7 +10,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     if (req.method === 'GET') {
       const targetUid = typeof req.query['uid'] === 'string' ? req.query['uid'] : caller.uid;
 
-      if (targetUid !== caller.uid && caller.role !== 'admin' && caller.role !== 'po') {
+      if (targetUid !== caller.uid && caller.role !== 'admin') {
         throw new HttpError(403, 'Not authorized to view another user role.');
       }
 
@@ -20,7 +20,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       }
 
       const userData = userSnap.data()!;
-      if (caller.role === 'po' && targetUid !== caller.uid && userData['unitId'] !== caller.unitId) {
+      if (caller.role === 'admin' && targetUid !== caller.uid && userData['unitId'] !== caller.unitId) {
         throw new HttpError(403, 'Cannot view users outside your NSS unit.');
       }
 
@@ -28,66 +28,70 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         userId: targetUid,
         role: userData['role'] || 'pending',
         unitId: userData['unitId'] ?? null,
-        active: userData['active'] ?? true,
+        active: userData['active'] ?? false,
       });
       return;
     }
 
     if (req.method === 'POST') {
-      if (caller.role !== 'admin' && caller.role !== 'po') {
-        throw new HttpError(403, 'Only Admins or Program Officers can assign roles.');
+      if (caller.role !== 'admin' || !caller.unitId) {
+        throw new HttpError(403, 'Only unit Admins can manage user roles.');
       }
 
       const body = (req.body || {}) as {
         targetUid?: string;
         role?: string;
-        unitId?: string | null;
         active?: boolean;
+        name?: string;
+        email?: string;
       };
 
       const targetUid = typeof body.targetUid === 'string' ? body.targetUid.trim() : '';
       const nextRole = typeof body.role === 'string' ? body.role.trim() : '';
-      const nextUnitId = body.unitId === null ? null : typeof body.unitId === 'string' ? body.unitId.trim() : undefined;
 
       if (!targetUid || !ALLOWED_ROLES.has(nextRole)) {
         throw new HttpError(400, 'Invalid targetUid or role.');
       }
 
-      if (caller.role === 'po') {
-        // Program Officers can only assign/update volunteers within their own unit
-        if (nextRole !== 'volunteer' && nextRole !== 'pending') {
-          throw new HttpError(403, 'Program Officers can only assign volunteer or pending roles.');
-        }
-        if (!caller.unitId || (nextUnitId !== undefined && nextUnitId !== caller.unitId)) {
-          throw new HttpError(403, 'Program Officers can only manage users in their assigned unit.');
+      const db = getAdminDb();
+      const targetRef = db.collection('users').doc(targetUid);
+      const targetSnap = await targetRef.get();
+
+      if (targetSnap.exists) {
+        const existingUnit = targetSnap.data()?.['unitId'] as string | null | undefined;
+        if (existingUnit && existingUnit !== caller.unitId) {
+          throw new HttpError(403, 'Cannot modify users belonging to another NSS unit.');
         }
       }
 
-      const resolvedUnitId = caller.role === 'po' ? caller.unitId : (nextUnitId ?? null);
-      if (nextRole !== 'admin' && nextRole !== 'pending' && !resolvedUnitId) {
-        throw new HttpError(400, 'unitId is required for Program Officer and Volunteer roles.');
-      }
+      const isActive = typeof body.active === 'boolean' ? body.active : nextRole !== 'pending';
+      const effectiveClaimRole = isActive ? nextRole : 'pending';
 
       await getAdminAuth().setCustomUserClaims(targetUid, {
-        role: nextRole,
-        unitId: resolvedUnitId,
+        role: effectiveClaimRole,
+        unitId: caller.unitId,
       });
 
       const updatePayload: Record<string, unknown> = {
         role: nextRole,
-        unitId: resolvedUnitId,
+        unitId: caller.unitId,
+        active: isActive,
         updatedAt: new Date().toISOString(),
       };
-      if (typeof body.active === 'boolean') {
-        updatePayload['active'] = body.active;
+      if (typeof body.name === 'string' && body.name.trim()) {
+        updatePayload['name'] = body.name.trim();
+      }
+      if (typeof body.email === 'string' && body.email.trim()) {
+        updatePayload['email'] = body.email.trim();
       }
 
-      await getAdminDb().collection('users').doc(targetUid).set(updatePayload, { merge: true });
+      await targetRef.set(updatePayload, { merge: true });
 
       res.status(200).json({
         userId: targetUid,
         role: nextRole,
-        unitId: resolvedUnitId,
+        unitId: caller.unitId,
+        active: isActive,
       });
       return;
     }

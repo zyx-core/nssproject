@@ -1,14 +1,13 @@
 import { getAdminDb, HttpError } from './firebase-admin';
 
 export interface SafeReportContext {
-  title?: string;
-  activityDate?: string;
+  date?: string;
+  duration?: string;
+  program?: string;
+  volunteersParticipated?: number;
   place?: string;
-  hours?: number | string;
-  participants?: number;
-  notes?: string;
-  summary?: string;
-  outcomes?: string;
+  hints?: string;
+  highlightsOfProgram?: string;
 }
 
 const DEFAULT_DAILY_LIMIT = 20;
@@ -16,22 +15,20 @@ const DEFAULT_DAILY_LIMIT = 20;
 export function sanitizeReportContext(raw: unknown): SafeReportContext {
   if (!raw || typeof raw !== 'object') return {};
   const obj = raw as Record<string, unknown>;
-  const safeStr = (v: unknown, max = 2500): string | undefined =>
+  const safeStr = (v: unknown, max = 3000): string | undefined =>
     typeof v === 'string' ? v.trim().slice(0, max) : undefined;
 
   return {
-    title: safeStr(obj['title'], 200),
-    activityDate: safeStr(obj['activityDate'], 20),
-    place: safeStr(obj['place'], 200),
-    hours:
-      typeof obj['hours'] === 'number' || typeof obj['hours'] === 'string'
-        ? obj['hours']
+    date: safeStr(obj['date'], 20),
+    duration: safeStr(obj['duration'], 80),
+    program: safeStr(obj['program'], 200),
+    volunteersParticipated:
+      typeof obj['volunteersParticipated'] === 'number'
+        ? obj['volunteersParticipated']
         : undefined,
-    participants:
-      typeof obj['participants'] === 'number' ? obj['participants'] : undefined,
-    notes: safeStr(obj['notes'], 2500),
-    summary: safeStr(obj['summary'], 4000),
-    outcomes: safeStr(obj['outcomes'], 2500),
+    place: safeStr(obj['place'], 200),
+    hints: safeStr(obj['hints'], 2500),
+    highlightsOfProgram: safeStr(obj['highlightsOfProgram'], 4000),
   };
 }
 
