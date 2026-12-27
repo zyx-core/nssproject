@@ -353,7 +353,7 @@ interface PendingUpload {
                 <label class="aspect-[4/3] rounded border-2 border-dashed border-outline-variant bg-surface-container/50 hover:border-primary hover:bg-primary-container flex flex-col items-center justify-center gap-1 text-primary transition-colors duration-state-change ease-state-change cursor-pointer">
                   <input
                     type="file"
-                    accept="image/jpeg,image/jpg,image/png"
+                    accept="image/jpeg,image/jpg,image/png,image/heic,image/heif,.heic,.heif"
                     multiple
                     class="hidden"
                     (change)="onPhotosSelected($event)"
@@ -453,7 +453,7 @@ interface PendingUpload {
               <label class="w-full rounded-md border-2 border-dashed border-outline-variant hover:border-primary hover:bg-primary-container/30 px-gutter-md py-4 flex flex-col items-center justify-center gap-1.5 text-on-surface-variant hover:text-primary transition-colors duration-state-change ease-state-change cursor-pointer">
                 <input
                   type="file"
-                  accept="image/jpeg,image/jpg,image/png"
+                  accept="image/jpeg,image/jpg,image/png,image/heic,image/heif,.heic,.heif"
                   class="hidden"
                   (change)="onAttendanceSheetSelected($event)"
                 />

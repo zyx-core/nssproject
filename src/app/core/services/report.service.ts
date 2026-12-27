@@ -165,6 +165,65 @@ export class ReportService {
 
   // --- Photos (Supabase Storage, original bytes preserved) ---
 
+  private async resolveImageFile(
+    file: File,
+  ): Promise<{ blob: Blob; contentType: string; fileName: string; sizeBytes: number }> {
+    const lowerName = file.name.toLowerCase();
+    let contentType = (file.type || '').toLowerCase();
+
+    // iOS sometimes omits file.type; infer from extension
+    if (!contentType) {
+      if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) {
+        contentType = 'image/jpeg';
+      } else if (lowerName.endsWith('.png')) {
+        contentType = 'image/png';
+      } else if (lowerName.endsWith('.heic')) {
+        contentType = 'image/heic';
+      } else if (lowerName.endsWith('.heif')) {
+        contentType = 'image/heif';
+      }
+    }
+
+    // Convert iPhone HEIC/HEIF to JPEG so browsers and .docx can render it;
+    // JPG/JPEG/PNG originals pass through untouched.
+    if (
+      contentType === 'image/heic' ||
+      contentType === 'image/heif' ||
+      lowerName.endsWith('.heic') ||
+      lowerName.endsWith('.heif')
+    ) {
+      const { default: heic2any } = await import('heic2any');
+      const converted = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.92 });
+      const jpegBlob = Array.isArray(converted) ? converted[0] : converted;
+      if (jpegBlob.size > MAX_PHOTO_BYTES) {
+        throw new Error(`"${file.name}" exceeds the 10 MB photo limit.`);
+      }
+      const nextName = file.name.replace(/\.(heic|heif)$/i, '.jpg');
+      return {
+        blob: jpegBlob,
+        contentType: 'image/jpeg',
+        fileName: nextName === file.name ? `${file.name}.jpg` : nextName,
+        sizeBytes: jpegBlob.size,
+      };
+    }
+
+    if (!['image/jpeg', 'image/jpg', 'image/png'].includes(contentType)) {
+      throw new Error(
+        `Unsupported file type "${file.type || 'unknown'}". Only JPG, PNG, and iPhone HEIC are supported.`,
+      );
+    }
+    if (file.size > MAX_PHOTO_BYTES) {
+      throw new Error(`"${file.name}" exceeds the 10 MB photo limit.`);
+    }
+
+    return {
+      blob: file,
+      contentType,
+      fileName: file.name,
+      sizeBytes: file.size,
+    };
+  }
+
   async listPhotos(reportId: string): Promise<ReportPhoto[]> {
     const snap = await getDocs(
       query(collection(this.fb.db, 'reports', reportId, 'photos'), orderBy('uploadedAt', 'asc')),
@@ -179,26 +238,26 @@ export class ReportService {
     file: File,
     onProgress?: (pct: number) => void,
   ): Promise<ReportPhoto> {
-    const validMime = ['image/jpeg', 'image/jpg', 'image/png'].includes(file.type.toLowerCase());
-    if (!validMime) {
-      throw new Error(`Unsupported file type "${file.type}". Only JPG, JPEG, and PNG are allowed.`);
-    }
-    if (file.size > MAX_PHOTO_BYTES) {
-      throw new Error(`"${file.name}" exceeds the 10 MB photo limit.`);
-    }
+    const resolved = await this.resolveImageFile(file);
 
     const photoRef = doc(collection(this.fb.db, 'reports', reportId, 'photos'));
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const safeName = resolved.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
     const storagePath = `units/${unitId}/reports/${reportId}/photos/${photoRef.id}_${safeName}`;
 
-    await this.storage.uploadFile(storagePath, file, file.type, 'photo', onProgress);
+    await this.storage.uploadFile(
+      storagePath,
+      resolved.blob,
+      resolved.contentType,
+      'photo',
+      onProgress,
+    );
 
     const photoDoc: ReportPhoto = {
       photoId: photoRef.id,
       storagePath,
-      fileName: file.name,
-      contentType: file.type,
-      sizeBytes: file.size,
+      fileName: resolved.fileName,
+      contentType: resolved.contentType,
+      sizeBytes: resolved.sizeBytes,
       uploadedBy: userId,
       uploadedAt: new Date().toISOString(),
     };
@@ -228,20 +287,18 @@ export class ReportService {
     previous?: AttendanceSheetPhoto | null,
     onProgress?: (pct: number) => void,
   ): Promise<AttendanceSheetPhoto> {
-    const validMime = ['image/jpeg', 'image/jpg', 'image/png'].includes(file.type.toLowerCase());
-    if (!validMime) {
-      throw new Error(
-        `Unsupported file type "${file.type}". Upload a JPG or PNG attendance sheet photo.`,
-      );
-    }
-    if (file.size > MAX_PHOTO_BYTES) {
-      throw new Error(`"${file.name}" exceeds the 10 MB limit.`);
-    }
+    const resolved = await this.resolveImageFile(file);
 
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const safeName = resolved.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
     const storagePath = `units/${unitId}/reports/${reportId}/attendance/${Date.now()}_${safeName}`;
 
-    await this.storage.uploadFile(storagePath, file, file.type, 'attendance', onProgress);
+    await this.storage.uploadFile(
+      storagePath,
+      resolved.blob,
+      resolved.contentType,
+      'attendance',
+      onProgress,
+    );
 
     if (previous?.storagePath) {
       try {
@@ -253,9 +310,9 @@ export class ReportService {
 
     const sheet: AttendanceSheetPhoto = {
       storagePath,
-      fileName: file.name,
-      contentType: file.type,
-      sizeBytes: file.size,
+      fileName: resolved.fileName,
+      contentType: resolved.contentType,
+      sizeBytes: resolved.sizeBytes,
       uploadedBy: userId,
       uploadedAt: new Date().toISOString(),
     };
