@@ -30,11 +30,15 @@ export class StorageService {
       kind,
     });
 
-    // Direct browser-to-Supabase PUT upload so raw bytes & EXIF metadata are preserved
+    // Direct browser-to-Supabase FormData PUT matching supabase-js uploadToSignedUrl
+    // (preserves raw File bytes & EXIF metadata without touching pixels)
+    const formData = new FormData();
+    formData.append('cacheControl', '3600');
+    formData.append('', file);
+
     await new Promise<void>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('PUT', signedUrl, true);
-      xhr.setRequestHeader('Content-Type', contentType);
       xhr.setRequestHeader('x-upsert', 'true');
 
       xhr.upload.onprogress = (ev) => {
@@ -52,7 +56,7 @@ export class StorageService {
         }
       };
       xhr.onerror = () => reject(new Error('Network error during file upload.'));
-      xhr.send(file);
+      xhr.send(formData);
     });
   }
 
