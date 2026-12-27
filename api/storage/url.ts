@@ -21,7 +21,7 @@ function getSupabaseStorage() {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  return { storage: client.storage.from(bucket), bucket };
+  return { storage: client.storage.from(bucket), bucket, url };
 }
 
 function assertUnitPath(storagePath: string, unitId: string): void {
@@ -58,7 +58,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     assertUnitPath(storagePath, caller.unitId);
-    const { storage } = getSupabaseStorage();
+    const { storage, bucket, url } = getSupabaseStorage();
 
     if (action === 'upload') {
       const kind = body.kind || 'photo';
@@ -86,7 +86,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         throw new HttpError(502, error?.message || 'Failed to create signed upload URL.');
       }
 
-      res.status(200).json({ signedUrl: data.signedUrl, path: data.path, token: data.token });
+      res.status(200).json({
+        signedUrl: data.signedUrl,
+        path: data.path,
+        token: data.token,
+        supabaseUrl: url,
+        bucket,
+      });
       return;
     }
 

@@ -1006,10 +1006,12 @@ export class ReportEditorComponent implements OnInit {
   async onPhotosSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const files = Array.from(input.files || []);
-    input.value = '';
     const r = this.report();
     const user = this.auth.firebaseUser();
-    if (!r || !user) return;
+    if (!r || !user) {
+      input.value = '';
+      return;
+    }
 
     const availableSlots = MAX_PHOTOS_PER_REPORT - this.photos().length;
     if (files.length > availableSlots) {
@@ -1018,10 +1020,14 @@ export class ReportEditorComponent implements OnInit {
       );
     }
 
-    for (const file of files.slice(0, availableSlots)) {
-      const uploadItem: PendingUpload = { id: crypto.randomUUID(), file, progress: 0 };
-      this.pendingUploads.update((list) => [...list, uploadItem]);
-      await this.runPhotoUpload(uploadItem);
+    try {
+      for (const file of files.slice(0, availableSlots)) {
+        const uploadItem: PendingUpload = { id: crypto.randomUUID(), file, progress: 0 };
+        this.pendingUploads.update((list) => [...list, uploadItem]);
+        await this.runPhotoUpload(uploadItem);
+      }
+    } finally {
+      input.value = '';
     }
   }
 
@@ -1072,10 +1078,12 @@ export class ReportEditorComponent implements OnInit {
   async onAttendanceSheetSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
-    input.value = '';
     const r = this.report();
     const user = this.auth.firebaseUser();
-    if (!file || !r || !user) return;
+    if (!file || !r || !user) {
+      input.value = '';
+      return;
+    }
 
     this.error.set('');
     this.sheetUploadProgress.set(0);
@@ -1096,6 +1104,7 @@ export class ReportEditorComponent implements OnInit {
       this.error.set(e instanceof Error ? e.message : 'Attendance sheet upload failed.');
     } finally {
       this.sheetUploadProgress.set(null);
+      input.value = '';
     }
   }
 
