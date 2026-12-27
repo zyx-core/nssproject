@@ -313,7 +313,24 @@ interface PendingUpload {
               @for (p of photos(); track p.photoId) {
                 <div class="relative group rounded border border-outline-variant overflow-hidden bg-surface-container aspect-[4/3]">
                   @if (photoUrls()[p.photoId]) {
-                    <img [src]="photoUrls()[p.photoId]" [alt]="p.fileName" class="w-full h-full object-cover" />
+                    <img
+                      [src]="photoUrls()[p.photoId]"
+                      [alt]="p.fileName"
+                      (error)="onPhotoImgError(p.photoId)"
+                      class="w-full h-full object-cover"
+                    />
+                  } @else if (photoErrors()[p.photoId]) {
+                    <div class="w-full h-full p-2 flex flex-col items-center justify-center text-center gap-1">
+                      <span class="material-symbols-outlined text-error text-[20px]" aria-hidden="true">broken_image</span>
+                      <span class="font-body text-body-sm text-on-error-container">Preview failed</span>
+                      <button
+                        type="button"
+                        (click)="loadPhotoUrl(p)"
+                        class="px-2 py-0.5 rounded bg-surface border border-outline-variant font-label text-label-sm text-primary cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                    </div>
                   } @else {
                     <div class="w-full h-full flex items-center justify-center text-outline font-body text-body-sm">
                       Loading...
@@ -379,9 +396,26 @@ interface PendingUpload {
             @if (report()!.attendanceSheet) {
               <div class="rounded-md border border-outline-variant bg-surface-container/40 p-3 flex items-center justify-between gap-gutter-sm">
                 <div class="flex items-center gap-3 min-w-0">
-                  <div class="w-16 h-20 rounded border border-outline-variant overflow-hidden bg-surface shrink-0">
+                  <div class="w-20 h-24 rounded border border-outline-variant overflow-hidden bg-surface shrink-0 flex items-center justify-center">
                     @if (attendanceSheetUrl()) {
-                      <img [src]="attendanceSheetUrl()" alt="Signed NSS attendance sheet photo" class="w-full h-full object-cover" />
+                      <a [href]="attendanceSheetUrl()" target="_blank" rel="noopener" class="w-full h-full block" title="Open full-size attendance sheet">
+                        <img
+                          [src]="attendanceSheetUrl()"
+                          alt="Signed NSS attendance sheet photo"
+                          (error)="sheetLoadError.set('Image failed to load.')"
+                          class="w-full h-full object-cover"
+                        />
+                      </a>
+                    } @else if (sheetLoadError()) {
+                      <button
+                        type="button"
+                        (click)="loadAttendanceSheetUrl()"
+                        class="text-center p-1 font-label text-label-sm text-primary cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                    } @else {
+                      <span class="font-body text-body-sm text-outline">Loading...</span>
                     }
                   </div>
                   <div class="min-w-0 flex flex-col gap-0.5">
@@ -391,10 +425,14 @@ interface PendingUpload {
                     <span class="font-mono text-mono-sm text-on-surface-variant">
                       {{ formatBytes(report()!.attendanceSheet!.sizeBytes) }} · Original photo
                     </span>
-                    <span class="inline-flex items-center gap-1 font-label text-label-sm text-on-emerald-container mt-0.5">
-                      <span class="material-symbols-outlined text-[14px]" aria-hidden="true">verified</span>
-                      Always attached as Page 2
-                    </span>
+                    @if (sheetLoadError()) {
+                      <span class="font-body text-body-sm text-error">{{ sheetLoadError() }}</span>
+                    } @else {
+                      <span class="inline-flex items-center gap-1 font-label text-label-sm text-on-emerald-container mt-0.5">
+                        <span class="material-symbols-outlined text-[14px]" aria-hidden="true">verified</span>
+                        Always attached as Page 2
+                      </span>
+                    }
                   </div>
                 </div>
 
@@ -468,16 +506,16 @@ interface PendingUpload {
                 <button
                   type="button"
                   (click)="saveDetails()"
-                  [disabled]="saving()"
+                  [disabled]="saving() || isUploading()"
                   class="px-3.5 py-2 rounded bg-surface border border-outline-variant text-on-surface hover:bg-surface-container font-label text-label-lg cursor-pointer disabled:opacity-50"
                 >
-                  {{ saving() ? 'Saving...' : 'Save Draft' }}
+                  {{ isUploading() ? 'Uploading media...' : saving() ? 'Saving...' : 'Save Draft' }}
                 </button>
 
                 <button
                   type="button"
                   (click)="submitForApproval()"
-                  [disabled]="saving() || !report()!.attendanceSheet"
+                  [disabled]="saving() || isUploading() || !report()!.attendanceSheet"
                   [title]="!report()!.attendanceSheet ? 'Attach the signed attendance sheet photo (Page 2) before submitting' : ''"
                   class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
@@ -692,9 +730,14 @@ export class ReportEditorComponent implements OnInit {
   readonly report = signal<ActivityReport | null>(null);
   readonly photos = signal<ReportPhoto[]>([]);
   readonly photoUrls = signal<Record<string, string>>({});
+  readonly photoErrors = signal<Record<string, string>>({});
   readonly attendanceSheetUrl = signal<string>('');
+  readonly sheetLoadError = signal<string>('');
   readonly pendingUploads = signal<PendingUpload[]>([]);
   readonly sheetUploadProgress = signal<number | null>(null);
+  readonly isUploading = computed(
+    () => this.pendingUploads().some((u) => !u.error) || this.sheetUploadProgress() !== null,
+  );
 
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -732,6 +775,18 @@ export class ReportEditorComponent implements OnInit {
   });
 
   async ngOnInit(): Promise<void> {
+    // Wait for Firebase Auth + claims to finish initializing on direct page loads/refreshes
+    if (!this.auth.authReady()) {
+      await new Promise<void>((resolve) => {
+        const t = setInterval(() => {
+          if (this.auth.authReady()) {
+            clearInterval(t);
+            resolve();
+          }
+        }, 30);
+      });
+    }
+
     const id = this.route.snapshot.paramMap.get('id');
     const unitId = this.auth.unitId();
     const user = this.auth.firebaseUser();
@@ -777,29 +832,49 @@ export class ReportEditorComponent implements OnInit {
       this.formNotes = r.notes;
       this.formSummary = r.summary;
 
-      if (r.attendanceSheet?.storagePath) {
-        try {
-          this.attendanceSheetUrl.set(
-            await this.reportService.getStorageDownloadUrl(r.attendanceSheet.storagePath),
-          );
-        } catch {
-          // Ignore preview error
-        }
-      }
-    }
-
-    for (const p of ph) {
-      this.loadPhotoUrl(p);
+      await Promise.all([
+        this.loadAttendanceSheetUrl(),
+        ...ph.map((p) => this.loadPhotoUrl(p)),
+      ]);
     }
   }
 
-  private async loadPhotoUrl(p: ReportPhoto): Promise<void> {
+  async loadAttendanceSheetUrl(): Promise<void> {
+    const path = this.report()?.attendanceSheet?.storagePath;
+    if (!path) return;
+    this.sheetLoadError.set('');
+    try {
+      this.attendanceSheetUrl.set(await this.reportService.getStorageDownloadUrl(path));
+    } catch (e: unknown) {
+      this.attendanceSheetUrl.set('');
+      this.sheetLoadError.set(
+        e instanceof Error ? e.message : 'Could not load attendance sheet preview.',
+      );
+    }
+  }
+
+  async loadPhotoUrl(p: ReportPhoto): Promise<void> {
+    this.photoErrors.update((curr) => {
+      const next = { ...curr };
+      delete next[p.photoId];
+      return next;
+    });
     try {
       const url = await this.reportService.getStorageDownloadUrl(p.storagePath);
       this.photoUrls.update((curr) => ({ ...curr, [p.photoId]: url }));
-    } catch {
-      // Ignore individual preview error
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Failed to load photo.';
+      this.photoErrors.update((curr) => ({ ...curr, [p.photoId]: msg }));
     }
+  }
+
+  onPhotoImgError(photoId: string): void {
+    this.photoUrls.update((curr) => {
+      const next = { ...curr };
+      delete next[photoId];
+      return next;
+    });
+    this.photoErrors.update((curr) => ({ ...curr, [photoId]: 'Image failed to load.' }));
   }
 
   private validateMandatoryFields(): string | null {
