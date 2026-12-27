@@ -322,7 +322,7 @@ interface PendingUpload {
                   } @else if (photoErrors()[p.photoId]) {
                     <div class="w-full h-full p-2 flex flex-col items-center justify-center text-center gap-1">
                       <span class="material-symbols-outlined text-error text-[20px]" aria-hidden="true">broken_image</span>
-                      <span class="font-body text-body-sm text-on-error-container">Preview failed</span>
+                      <span class="font-body text-body-sm text-on-error-container line-clamp-2">{{ photoErrors()[p.photoId] }}</span>
                       <button
                         type="button"
                         (click)="loadPhotoUrl(p)"
@@ -402,7 +402,7 @@ interface PendingUpload {
                         <img
                           [src]="attendanceSheetUrl()"
                           alt="Signed NSS attendance sheet photo"
-                          (error)="sheetLoadError.set('Image failed to load.')"
+                          (error)="onSheetImgError()"
                           class="w-full h-full object-cover"
                         />
                       </a>
@@ -868,13 +868,35 @@ export class ReportEditorComponent implements OnInit {
     }
   }
 
-  onPhotoImgError(photoId: string): void {
+  async onPhotoImgError(photoId: string): Promise<void> {
+    const url = this.photoUrls()[photoId];
     this.photoUrls.update((curr) => {
       const next = { ...curr };
       delete next[photoId];
       return next;
     });
-    this.photoErrors.update((curr) => ({ ...curr, [photoId]: 'Image failed to load.' }));
+    const detail = url ? await this.diagnoseImageUrl(url) : 'No URL';
+    this.photoErrors.update((curr) => ({ ...curr, [photoId]: detail }));
+  }
+
+  async onSheetImgError(): Promise<void> {
+    const url = this.attendanceSheetUrl();
+    this.attendanceSheetUrl.set('');
+    this.sheetLoadError.set(url ? await this.diagnoseImageUrl(url) : 'No URL');
+  }
+
+  private async diagnoseImageUrl(url: string): Promise<string> {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        return `HTTP ${res.status}: ${body.slice(0, 80) || res.statusText}`;
+      }
+      const ct = res.headers.get('content-type') || 'unknown';
+      return `Unsupported image (${ct})`;
+    } catch (e: unknown) {
+      return e instanceof Error ? e.message : 'Network/CORS error';
+    }
   }
 
   private validateMandatoryFields(): string | null {
