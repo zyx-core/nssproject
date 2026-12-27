@@ -893,7 +893,11 @@ export class ReportEditorComponent implements OnInit {
         return `HTTP ${res.status}: ${body.slice(0, 80) || res.statusText}`;
       }
       const ct = res.headers.get('content-type') || 'unknown';
-      return `Unsupported image (${ct})`;
+      const buf = new Uint8Array(await res.arrayBuffer());
+      const hex = Array.from(buf.slice(0, 12))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join(' ');
+      return `Unsupported image (${ct}, ${buf.length}B, head: ${hex})`;
     } catch (e: unknown) {
       return e instanceof Error ? e.message : 'Network/CORS error';
     }
